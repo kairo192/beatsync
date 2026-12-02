@@ -70,6 +70,24 @@ describe("audio_reader: finding the Both Channels slider", () => {
         assert.ok(/"Bounce"/.test(msg) && /"Wiggle"/.test(msg) && /Both Channels/.test(msg), msg);
     });
 
+    test("an unkeyed slider named Both Channels is not auto-detected", () => {
+        const { r, comp, ae } = setup();
+        const rig = comp.addLayer(new ae.Layer({ name: "Rig", effects: [ae.sliderEffect("Both Channels", [])] }));
+        assert.ok(!r.isAmplitudeLayer(rig));
+        assert.strictEqual(r.listAmplitudeLayers(comp).length, 0);
+        // Explicitly chosen, it is accepted so read() can say "no keyframes".
+        assert.ok(r.findBothChannels(rig, true).ok);
+        assert.ok(/no keyframes/.test(r.read(comp, rig).error));
+    });
+
+    test("sliders without any keyframes point to Convert Audio to Keyframes, not renaming", () => {
+        const { r, comp, ae } = setup();
+        const layer = comp.addLayer(new ae.Layer({ name: "Null 1", effects: [ae.sliderEffect("Slider Control", [])] }));
+        const msg = r.describeLayerProblem(layer);
+        assert.ok(/none of them has keyframes/.test(msg) && /Convert Audio to Keyframes/.test(msg), msg);
+        assert.ok(!/Rename/.test(msg), msg);
+    });
+
     test("non-slider effects are ignored", () => {
         const { r, comp, ae } = setup();
         const blur = new ae.PropertyGroup("Gaussian Blur", "ADBE Gaussian Blur 2", []);

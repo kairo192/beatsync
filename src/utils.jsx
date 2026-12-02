@@ -129,6 +129,20 @@
         return utils.formatSeconds(t);
     };
 
+    /**
+     * Formats a length of time (e.g. comp.duration) in the project's time
+     * display format. Unlike formatCompTime, the Start Timecode is NOT added:
+     * a 30 s comp starting at 01:00:00:00 still lasts 0:00:30:00.
+     */
+    utils.formatDuration = function (seconds, comp) {
+        try {
+            if (typeof timeToCurrentFormat === "function" && comp) {
+                return timeToCurrentFormat(seconds, comp.frameRate, true);
+            }
+        } catch (e) { /* fall through to the plain format */ }
+        return utils.formatSeconds(seconds);
+    };
+
     /* ------------------------------------------------------------------ */
     /* After Effects project helpers                                       */
     /* ------------------------------------------------------------------ */
@@ -182,16 +196,25 @@
      * Layer indices shift when layers are added/removed/reordered, so the
      * descriptor is checked against the name (and the layer id when the AE
      * version provides Layer.id). Returns null if the layer cannot be found.
+     *
+     * When the descriptor carries an id and this AE version supports
+     * Layer.id, the id is authoritative: if no layer has it, the layer was
+     * deleted and null is returned. Falling back to the name there could
+     * silently pick a different layer with the same name (e.g. a second
+     * "Audio Amplitude" layer).
      */
     utils.resolveLayer = function (comp, desc) {
         if (!utils.isValidRef(comp) || !desc) { return null; }
         var layer, i;
         try {
             if (desc.id !== undefined && desc.id !== null) {
+                var idSupported = false;
                 for (i = 1; i <= comp.numLayers; i++) {
                     layer = comp.layer(i);
+                    if (layer.id !== undefined && layer.id !== null) { idSupported = true; }
                     if (layer.id === desc.id) { return layer; }
                 }
+                if (idSupported) { return null; }
             }
             if (desc.index >= 1 && desc.index <= comp.numLayers) {
                 layer = comp.layer(desc.index);

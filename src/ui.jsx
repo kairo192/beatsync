@@ -148,6 +148,13 @@
 
         var control = { param: param, value: value, slider: slider, field: field, onChange: null };
 
+        /** Enables/disables the whole row; `reason` is appended to the tooltips. */
+        control.setEnabled = function (enabled, reason) {
+            label.enabled = slider.enabled = field.enabled = unit.enabled = enabled;
+            var tip = param.tip + (reason ? "\n" + reason : "");
+            label.helpTip = slider.helpTip = field.helpTip = tip;
+        };
+
         control.set = function (v) {
             var n = Math.round(utils.clamp(v, param.min, param.max));
             control.value = n;
@@ -243,6 +250,7 @@
         for (var i = 0; i < ui.DETECTION_PARAMS.length; i++) {
             var p = ui.DETECTION_PARAMS[i];
             c.params[p.key] = addParamRow(detSec, p);
+            c.params[p.key].setEnabled(false, NOT_YET + "3 (beat detection).");
         }
         c.detectBtn = addButton(detSec, "Detect Beats", NOT_YET + "3 (beat detection).", false);
         var markerRow = addRow(detSec);
@@ -259,13 +267,16 @@
             var tgt = ui.ANIMATION_TARGETS[i];
             var cb = targetRow.add("checkbox", undefined, tgt.label);
             cb.value = utils.getBoolPref(tgt.key, tgt.def);
-            cb.helpTip = "Animate " + tgt.label.toLowerCase() + " on the selected target layers.";
+            cb.helpTip = "Animate " + tgt.label.toLowerCase() + " on the selected target layers.\n" +
+                NOT_YET + "5 (animation).";
+            cb.enabled = false;
             cb.onClick = (function (key, box) {
                 return function () { utils.setPref(key, box.value); };
             })(tgt.key, cb);
             c.targets[tgt.key] = cb;
         }
         c.intensity = addParamRow(animSec, ui.INTENSITY_PARAM);
+        c.intensity.setEnabled(false, NOT_YET + "5 (animation).");
         c.generateBtn = addButton(animSec, "Generate Animation", NOT_YET + "5 (animation).", false);
         var animNote = addInfoText(animSec, "Animation is not implemented yet (stage 5).", 1);
         setTextColor(animNote, COLORS.dim);
@@ -298,7 +309,7 @@
             c.compName.text = comp.name;
             c.compDetails.text = comp.width + "x" + comp.height + " | " +
                 utils.roundTo(comp.frameRate, 3) + " fps | " +
-                utils.formatCompTime(comp.duration, comp) + " | " +
+                utils.formatDuration(comp.duration, comp) + " | " +
                 comp.numLayers + " layer" + (comp.numLayers === 1 ? "" : "s");
         }
 
@@ -386,6 +397,23 @@
             state.compId = comp.id;
             showComp(comp);
 
+            // Descriptors go stale when layers move. Re-resolve the previous
+            // choice and the layer whose data was read, and compare using
+            // fresh descriptors. Without Layer.id (older AE), a stale index
+            // would otherwise look like a different layer.
+            if (previous) {
+                var prevLayer = utils.resolveLayer(comp, previous);
+                previous = prevLayer ? utils.describeLayer(prevLayer) : null;
+            }
+            if (state.amplitude) {
+                var ampLayer = utils.resolveLayer(comp, state.amplitude.layer);
+                if (ampLayer) {
+                    state.amplitude.layer = utils.describeLayer(ampLayer);
+                } else {
+                    clearAmplitude();
+                }
+            }
+
             var list = reader.listAmplitudeLayers(comp);
             // A layer chosen through "Use Selected" may not pass the strict
             // auto-detection (e.g. a single renamed slider); keep it listed.
@@ -394,9 +422,8 @@
                 for (var k = 0; k < list.length; k++) {
                     if (sameLayer(list[k], previous)) { listed = true; }
                 }
-                var prevLayer = listed ? null : utils.resolveLayer(comp, previous);
-                if (prevLayer && reader.describeLayerProblem(prevLayer) === null) {
-                    list.push(utils.describeLayer(prevLayer));
+                if (!listed && reader.describeLayerProblem(utils.resolveLayer(comp, previous)) === null) {
+                    list.push(previous);
                 }
             }
             populateLayers(list, previous);

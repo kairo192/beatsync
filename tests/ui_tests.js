@@ -67,6 +67,16 @@ describe("ui: panel construction", () => {
             assert.strictEqual(b.enabled, false, b.text);
             assert.ok(/Not available yet/.test(b.helpTip), b.text);
         });
+        const rows = Object.keys(c.params).map((k) => c.params[k]).concat([c.intensity]);
+        rows.forEach((p) => {
+            assert.strictEqual(p.slider.enabled, false, p.param.key);
+            assert.strictEqual(p.field.enabled, false, p.param.key);
+            assert.ok(/Not available yet/.test(p.slider.helpTip), p.param.key);
+        });
+        Object.keys(c.targets).forEach((k) => {
+            assert.strictEqual(c.targets[k].enabled, false, k);
+            assert.ok(/Not available yet/.test(c.targets[k].helpTip), k);
+        });
     });
 });
 
@@ -93,6 +103,15 @@ describe("ui: composition and layer discovery", () => {
         assert.strictEqual(c.layerList.selection.index, 0);
         assert.strictEqual(ctl.state.layers.length, 1);
         assert.strictEqual(statusColor(c), GREEN);
+    });
+
+    test("comp duration is shown without the start timecode offset", () => {
+        const env = createEnvironment();
+        const BS = env.load(MODULES);
+        const comp = env.app.project.addItem(new env.ae.CompItem({ duration: 12, displayStartTime: 3600 }));
+        env.app.project.activeItem = comp;
+        const ctl = BS.ui.buildPanel(new env.sui.Panel(), null);
+        assert.ok(/\| 0:00:12:00 \|/.test(ctl.controls.compDetails.text), ctl.controls.compDetails.text);
     });
 
     test("comp with audio but no amplitude layer tells the user what to do", () => {
@@ -253,6 +272,35 @@ describe("ui: Read Amplitude", () => {
         assert.strictEqual(c.layerList.selection.text, "#1  Audio Amplitude 2");
         assert.strictEqual(ctl.state.amplitude, null);
         assert.ok(/Found 1 Audio Amplitude layer/.test(c.status.text), c.status.text);
+    });
+
+    test("deleting the chosen layer never silently reads a same-named one", () => {
+        let a;
+        const { c, ctl, comp } = setup((cmp, ae) => {
+            a = cmp.addLayer(ae.amplitudeLayer(keys()));
+            cmp.addLayer(ae.amplitudeLayer(keys().map((k) => ({ time: k.time, value: k.value * 2 }))));
+        });
+        assert.strictEqual(c.layerList.selection.index, 0);
+        comp.removeLayer(a);
+        c.readBtn.onClick();
+        assert.strictEqual(ctl.state.amplitude, null);
+        assert.ok(/could not be found/.test(c.status.text), c.status.text);
+    });
+
+    test("without Layer.id (older AE), refresh after reordering keeps one entry and the read data", () => {
+        let amp;
+        const { c, ctl, comp, ae } = setup((cmp, ae2) => {
+            amp = cmp.addLayer(ae2.amplitudeLayer(keys()));
+            amp.__target.id = undefined;
+        });
+        c.readBtn.onClick();
+        assert.ok(ctl.state.amplitude && ctl.state.amplitude.ok);
+        const top = comp.addLayer(new ae.Layer({ name: "New Solid" }), true);
+        top.__target.id = undefined;
+        c.refreshBtn.onClick();
+        assert.deepStrictEqual(c.layerList.items.map((i) => i.text), ["#2  Audio Amplitude"]);
+        assert.strictEqual(c.layerList.selection.index, 0);
+        assert.ok(ctl.state.amplitude && ctl.state.amplitude.ok, "read data was dropped");
     });
 
     test("refresh keeps data for the same layer", () => {

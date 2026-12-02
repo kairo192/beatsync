@@ -95,7 +95,8 @@ layout. They are disabled until their stage is implemented and tested:
 - **Scale / Opacity / Position**, **Intensity** and **Generate Animation**
   (stage 5)
 
-The slider values and checkboxes you set are remembered between sessions.
+Their default values are shown for reference only. Once enabled, the values
+you set will be remembered between sessions.
 
 ## About box
 

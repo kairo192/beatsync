@@ -107,7 +107,8 @@
      *                slider. Used when the user explicitly picks a layer, so a
      *                renamed or hand-made amplitude slider can still be used.
      *
-     * Returns { ok: true, slider, method, warnings } or { ok: false, error }.
+     * Returns { ok: true, slider, method, warnings } or
+     * { ok: false, error: "no-sliders" | "no-keys" | "ambiguous", sliders }.
      */
     reader.findBothChannels = function (layer, allowSingle) {
         var sliders = reader.findSliderEffects(layer);
@@ -116,8 +117,12 @@
             return { ok: false, error: "no-sliders" };
         }
 
+        // Auto-detection (allowSingle false) only lists sliders that hold
+        // data. An explicit choice accepts an unkeyed "Both Channels" so that
+        // read() can report precisely that it has no keyframes.
         for (i = 0; i < sliders.length; i++) {
-            if (utils.trimString(sliders[i].name).toLowerCase() === reader.BOTH_CHANNELS_NAME) {
+            if (utils.trimString(sliders[i].name).toLowerCase() === reader.BOTH_CHANNELS_NAME &&
+                    (allowSingle || sliders[i].numKeys > 0)) {
                 return { ok: true, slider: sliders[i], method: "name", warnings: [] };
             }
         }
@@ -125,6 +130,10 @@
         var keyed = [];
         for (i = 0; i < sliders.length; i++) {
             if (sliders[i].numKeys > 0) { keyed.push(sliders[i]); }
+        }
+
+        if (keyed.length === 0) {
+            return { ok: false, error: "no-keys", sliders: sliders };
         }
 
         if (keyed.length === 3 && sliders.length === 3 &&
@@ -184,7 +193,11 @@
         }
     };
 
-    /** Names of layers with audio that are not amplitude layers. */
+    /**
+     * Names of all layers that carry audio (hasAudio). Amplitude layers are
+     * not excluded; Convert Audio to Keyframes creates them as null layers,
+     * which have no audio.
+     */
     reader.listAudioLayerNames = function (comp) {
         var names = [];
         if (!utils.isValidRef(comp)) { return names; }
@@ -215,6 +228,12 @@
             }
             return name + " is not an Audio Amplitude layer (it has no Slider Control effects). " +
                 "Click \"How to...\" to learn how to create one.";
+        }
+
+        if (found.error === "no-keys") {
+            return name + " has Slider Control effects, but none of them has keyframes, so there is " +
+                "no amplitude data. Run Animation > Keyframe Assistant > Convert Audio to Keyframes on " +
+                "your audio layer and use the new \"Audio Amplitude\" layer (see \"How to...\").";
         }
 
         var names = [];

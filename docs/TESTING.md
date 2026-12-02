@@ -33,9 +33,7 @@ track, and a second composition with no audio.
 - [ ] **File > Scripts > Run Script File** on the repository's `BeatSync.jsx` opens a floating palette.
 - [ ] With no project item open: the panel shows "No composition" and an amber message. No error dialogs.
 - [ ] **?** shows version, AE version and OS.
-- [ ] Disabled buttons (Detect, Markers, Generate) can't be clicked and their tooltips say why.
-- [ ] Changing slider/field values, closing and reopening the panel (and restarting AE) restores them.
-- [ ] Typing `abc` in a field reverts it; typing `99999` clamps it.
+- [ ] Disabled controls (detection sliders, Detect, Markers, animation checkboxes, Intensity, Generate) can't be used and their tooltips say why.
 - [ ] Move `BeatSync/src` away: launcher shows the "could not find its program files" alert. Restore it.
 
 ### Stage 2: amplitude reading
@@ -60,6 +58,11 @@ track, and a second composition with no audio.
 - [ ] **Mono audio:** check whether Convert Audio to Keyframes still creates three sliders, and that reading works.
 - [ ] **Performance:** a 3-4 minute track at 30 fps (~6,000-7,000 keys) reads in an acceptable time (record seconds). The progress percentage updates.
 - [ ] Undo history: Read Amplitude adds no undo steps (it doesn't modify the project).
+
+### Stage 3 (when detection controls are enabled)
+
+- [ ] Changing slider/field values, closing and reopening the panel (and restarting AE) restores them.
+- [ ] Typing `abc` in a field reverts it; typing `99999` clamps it.
 
 ### Results
 

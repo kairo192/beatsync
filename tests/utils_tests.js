@@ -132,6 +132,22 @@ describe("utils: After Effects helpers", () => {
         assert.strictEqual(u.resolveLayer(comp, desc), a);
     });
 
+    test("resolveLayer does not substitute a same-named layer when the id is gone", () => {
+        const { env, u } = setup();
+        const comp = new env.ae.CompItem({});
+        const a = comp.addLayer(new env.ae.Layer({ name: "Audio Amplitude" }));
+        comp.addLayer(new env.ae.Layer({ name: "Audio Amplitude" }));
+        const desc = u.describeLayer(a); // index 1
+        comp.removeLayer(a);             // the other one is now index 1
+        assert.strictEqual(u.resolveLayer(comp, desc), null);
+    });
+
+    test("formatDuration ignores the comp's start timecode", () => {
+        const { env, u } = setup();
+        const comp = new env.ae.CompItem({ frameRate: 25, displayStartTime: 3600 });
+        assert.strictEqual(u.formatDuration(30, comp), "0:00:30:00");
+    });
+
     test("resolveLayer returns null for deleted layers", () => {
         const { env, u } = setup();
         const comp = new env.ae.CompItem({});
