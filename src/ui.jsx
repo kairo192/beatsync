@@ -1,0 +1,583 @@
+/*
+ * BeatSync - ui.jsx
+ * --------------------------------------------------------------------------
+ * The ScriptUI panel and its controller logic.
+ *
+ * Design decisions:
+ *   - Colours: the panel relies on After Effects' own dark UI theme instead of
+ *     painting custom backgrounds. Custom background brushes behave
+ *     differently across AE versions and platforms (and can break when docked),
+ *     so only text colours for status messages and the title font are styled,
+ *     each inside try/catch so a styling failure never breaks the panel.
+ *   - Stale references: the panel never keeps AE layer objects between clicks.
+ *     It stores the composition id and layer descriptors and re-resolves them
+ *     at the moment of each action (see utils.resolveLayer).
+ *   - Which comp: actions apply to the composition shown in the panel. If the
+ *     user has activated a different composition since the last refresh, the
+ *     panel refreshes and asks the user to retry rather than acting on a comp
+ *     they may not expect.
+ *   - Unfinished features: controls for later development stages are shown
+ *     but disabled, and say so in their tooltip. They do nothing until the
+ *     matching module is implemented and wired in.
+ *   - Source files must stay ASCII-only: ExtendScript's file decoding depends
+ *     on platform settings, so non-ASCII characters can turn into garbage.
+ */
+(function (g) {
+    var BeatSync = g.BeatSync = g.BeatSync || {};
+    var utils = BeatSync.utils;
+    var reader = BeatSync.audioReader;
+
+    var ui = BeatSync.ui = {};
+
+    /** Detection parameters. Semantics are implemented in beat_detector.jsx (stage 3). */
+    ui.DETECTION_PARAMS = [
+        { key: "sensitivity", label: "Sensitivity", min: 0, max: 100, def: 50, unit: "%",
+            tip: "How readily a rise in amplitude counts as a beat. Higher finds more, softer beats." },
+        { key: "threshold", label: "Threshold", min: 0, max: 100, def: 30, unit: "%",
+            tip: "Peaks quieter than this percentage of the amplitude range are ignored." },
+        { key: "minSpacing", label: "Min spacing", min: 50, max: 2000, def: 250, unit: "ms",
+            tip: "Minimum time between two detected beats." },
+        { key: "smoothing", label: "Smoothing", min: 0, max: 10, def: 1, unit: "fr",
+            tip: "Moving-average window in frames applied before peak detection. 0 = off." }
+    ];
+
+    ui.INTENSITY_PARAM = { key: "intensity", label: "Intensity", min: 0, max: 100, def: 50, unit: "%",
+        tip: "Strength of the generated pulse animation." };
+
+    ui.ANIMATION_TARGETS = [
+        { key: "animScale", label: "Scale", def: true },
+        { key: "animOpacity", label: "Opacity", def: false },
+        { key: "animPosition", label: "Position", def: false }
+    ];
+
+    var NOT_YET = "Not available yet: planned for development stage ";
+
+    var COLORS = {
+        info: [0.78, 0.78, 0.78],
+        ok: [0.47, 0.82, 0.47],
+        warn: [0.96, 0.76, 0.32],
+        error: [1.0, 0.45, 0.45],
+        dim: [0.55, 0.55, 0.55]
+    };
+
+    /* ------------------------------------------------------------------ */
+    /* Styling helpers (cosmetic only, never allowed to throw)             */
+    /* ------------------------------------------------------------------ */
+
+    function setTextColor(ctrl, rgb) {
+        try {
+            var gfx = ctrl.graphics;
+            gfx.foregroundColor = gfx.newPen(gfx.PenType.SOLID_COLOR, [rgb[0], rgb[1], rgb[2], 1], 1);
+        } catch (e) { /* cosmetic */ }
+    }
+
+    function setFont(ctrl, style, size) {
+        try {
+            ctrl.graphics.font = ScriptUI.newFont("dialog", style, size);
+        } catch (e) { /* cosmetic */ }
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* Layout helpers                                                      */
+    /* ------------------------------------------------------------------ */
+
+    function addSection(parent, title) {
+        var p = parent.add("panel", undefined, title);
+        p.orientation = "column";
+        p.alignment = ["fill", "top"];
+        p.alignChildren = ["fill", "top"];
+        p.margins = [8, 14, 8, 8];
+        p.spacing = 4;
+        return p;
+    }
+
+    function addRow(parent) {
+        var row = parent.add("group");
+        row.orientation = "row";
+        row.alignment = ["fill", "top"];
+        row.alignChildren = ["left", "center"];
+        row.spacing = 4;
+        row.margins = 0;
+        return row;
+    }
+
+    function addButton(parent, text, tip, enabled) {
+        var b = parent.add("button", undefined, text);
+        b.alignment = ["fill", "center"];
+        b.helpTip = tip;
+        b.enabled = enabled !== false;
+        return b;
+    }
+
+    function addInfoText(parent, text, lines) {
+        var t = parent.add("statictext", undefined, text, { multiline: true });
+        t.alignment = ["fill", "top"];
+        t.preferredSize.height = 15 * (lines || 1);
+        return t;
+    }
+
+    function formatParam(v) {
+        return String(Math.round(v));
+    }
+
+    /**
+     * Slider + numeric field + unit, kept in sync and persisted to prefs.
+     * Values are integers; typed values are clamped to the allowed range and
+     * invalid input reverts to the previous value.
+     */
+    function addParamRow(parent, param) {
+        var value = Math.round(utils.getNumberPref(param.key, param.def, param.min, param.max));
+        var row = addRow(parent);
+
+        var label = row.add("statictext", undefined, param.label);
+        label.preferredSize.width = 70;
+
+        var slider = row.add("slider", undefined, value, param.min, param.max);
+        slider.alignment = ["fill", "center"];
+        slider.preferredSize.width = 90;
+
+        var field = row.add("edittext", undefined, formatParam(value));
+        field.characters = 5;
+        field.alignment = ["right", "center"];
+
+        var unit = row.add("statictext", undefined, param.unit);
+        unit.preferredSize.width = 20;
+        unit.alignment = ["right", "center"];
+
+        label.helpTip = slider.helpTip = field.helpTip = param.tip;
+
+        var control = { param: param, value: value, slider: slider, field: field, onChange: null };
+
+        control.set = function (v) {
+            var n = Math.round(utils.clamp(v, param.min, param.max));
+            control.value = n;
+            slider.value = n;
+            field.text = formatParam(n);
+            utils.setPref(param.key, n);
+            if (control.onChange) { control.onChange(n); }
+        };
+
+        slider.onChanging = function () {
+            field.text = formatParam(slider.value);
+        };
+        slider.onChange = function () {
+            control.set(slider.value);
+        };
+        field.onChange = function () {
+            var n = utils.parseNumber(field.text);
+            if (!utils.isFiniteNumber(n)) {
+                field.text = formatParam(control.value);
+                return;
+            }
+            control.set(n);
+        };
+        return control;
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* Panel construction                                                  */
+    /* ------------------------------------------------------------------ */
+
+    /**
+     * Builds the panel inside `thisObj` when it is a dockable Panel (script
+     * launched from the ScriptUI Panels folder), otherwise in a floating
+     * palette window (script launched via File > Scripts > Run Script File).
+     *
+     * Returns the controller: { window, controls, state, actions }.
+     */
+    ui.buildPanel = function (thisObj, environment) {
+        var isPanel = (typeof Panel !== "undefined") && (thisObj instanceof Panel);
+        var win = isPanel ? thisObj :
+            new Window("palette", BeatSync.NAME, undefined, { resizeable: true });
+
+        win.orientation = "column";
+        win.alignChildren = ["fill", "top"];
+        win.spacing = 6;
+        win.margins = 8;
+
+        var c = {};
+        var state = {
+            compId: null,
+            layers: [],          // descriptors shown in the layer dropdown
+            amplitude: null,     // last successful audioReader.read() result
+            suppressEvents: false
+        };
+
+        /* Header ---------------------------------------------------------- */
+        var header = addRow(win);
+        c.title = header.add("statictext", undefined, BeatSync.NAME);
+        setFont(c.title, "BOLD", 16);
+        c.version = header.add("statictext", undefined, "v" + BeatSync.VERSION);
+        setTextColor(c.version, COLORS.dim);
+        var headerSpacer = header.add("group");
+        headerSpacer.alignment = ["fill", "center"];
+        c.aboutBtn = header.add("button", undefined, "?");
+        c.aboutBtn.preferredSize = [26, 22];
+        c.aboutBtn.alignment = ["right", "center"];
+        c.aboutBtn.helpTip = "About BeatSync and environment information";
+
+        /* Composition ----------------------------------------------------- */
+        var compSec = addSection(win, "Composition");
+        c.compName = addInfoText(compSec, "No composition", 1);
+        setFont(c.compName, "BOLD", 12);
+        c.compDetails = addInfoText(compSec, "", 1);
+        setTextColor(c.compDetails, COLORS.dim);
+        var compRow = addRow(compSec);
+        c.refreshBtn = addButton(compRow, "Refresh", "Read the active composition and look for Audio Amplitude layers.");
+
+        /* Audio amplitude ------------------------------------------------- */
+        var ampSec = addSection(win, "Audio Amplitude");
+        c.layerList = ampSec.add("dropdownlist", undefined, []);
+        c.layerList.alignment = ["fill", "top"];
+        c.layerList.helpTip = "Audio Amplitude layers found in the composition (created by Convert Audio to Keyframes).";
+        var ampRow = addRow(ampSec);
+        c.useSelectedBtn = addButton(ampRow, "Use Selected", "Use the layer currently selected in the Timeline.");
+        c.howToBtn = addButton(ampRow, "How to...", "How to create amplitude keyframes from your audio.");
+        c.readBtn = addButton(ampSec, "Read Amplitude", "Read the Both Channels keyframes of the chosen layer.");
+        c.ampInfo = addInfoText(ampSec, "No amplitude data read yet.", 2);
+        setTextColor(c.ampInfo, COLORS.dim);
+
+        /* Beat detection -------------------------------------------------- */
+        var detSec = addSection(win, "Beat Detection");
+        c.params = {};
+        for (var i = 0; i < ui.DETECTION_PARAMS.length; i++) {
+            var p = ui.DETECTION_PARAMS[i];
+            c.params[p.key] = addParamRow(detSec, p);
+        }
+        c.detectBtn = addButton(detSec, "Detect Beats", NOT_YET + "3 (beat detection).", false);
+        var markerRow = addRow(detSec);
+        c.createMarkersBtn = addButton(markerRow, "Create Markers", NOT_YET + "4 (timeline markers).", false);
+        c.clearMarkersBtn = addButton(markerRow, "Clear Generated", NOT_YET + "4 (timeline markers).", false);
+        c.beatInfo = addInfoText(detSec, "Beat detection is not implemented yet (stage 3).", 1);
+        setTextColor(c.beatInfo, COLORS.dim);
+
+        /* Animation ------------------------------------------------------- */
+        var animSec = addSection(win, "Animation");
+        var targetRow = addRow(animSec);
+        c.targets = {};
+        for (i = 0; i < ui.ANIMATION_TARGETS.length; i++) {
+            var tgt = ui.ANIMATION_TARGETS[i];
+            var cb = targetRow.add("checkbox", undefined, tgt.label);
+            cb.value = utils.getBoolPref(tgt.key, tgt.def);
+            cb.helpTip = "Animate " + tgt.label.toLowerCase() + " on the selected target layers.";
+            cb.onClick = (function (key, box) {
+                return function () { utils.setPref(key, box.value); };
+            })(tgt.key, cb);
+            c.targets[tgt.key] = cb;
+        }
+        c.intensity = addParamRow(animSec, ui.INTENSITY_PARAM);
+        c.generateBtn = addButton(animSec, "Generate Animation", NOT_YET + "5 (animation).", false);
+        var animNote = addInfoText(animSec, "Animation is not implemented yet (stage 5).", 1);
+        setTextColor(animNote, COLORS.dim);
+
+        /* Status ---------------------------------------------------------- */
+        c.status = addInfoText(win, "", 4);
+
+        /* ------------------------------------------------------------------ */
+        /* Controller                                                          */
+        /* ------------------------------------------------------------------ */
+
+        function setStatus(text, level) {
+            c.status.text = text;
+            c.status.helpTip = text;
+            setTextColor(c.status, COLORS[level] || COLORS.info);
+            try { if (typeof win.update === "function") { win.update(); } } catch (e) { /* repaint is best-effort */ }
+        }
+
+        function clearAmplitude() {
+            state.amplitude = null;
+            c.ampInfo.text = "No amplitude data read yet.";
+        }
+
+        function showComp(comp) {
+            if (!comp) {
+                c.compName.text = "No composition";
+                c.compDetails.text = "Open a composition in the Timeline and click Refresh.";
+                return;
+            }
+            c.compName.text = comp.name;
+            c.compDetails.text = comp.width + "x" + comp.height + " | " +
+                utils.roundTo(comp.frameRate, 3) + " fps | " +
+                utils.formatCompTime(comp.duration, comp) + " | " +
+                comp.numLayers + " layer" + (comp.numLayers === 1 ? "" : "s");
+        }
+
+        function layerLabel(desc) {
+            return "#" + desc.index + "  " + desc.name;
+        }
+
+        function sameLayer(a, b) {
+            if (!a || !b) { return false; }
+            if (a.id !== null && b.id !== null && a.id !== undefined && b.id !== undefined) {
+                return a.id === b.id;
+            }
+            return a.index === b.index && a.name === b.name;
+        }
+
+        function selectedDescriptor() {
+            var sel = c.layerList.selection;
+            if (!sel || state.layers.length === 0) { return null; }
+            return state.layers[sel.index] || null;
+        }
+
+        /** Fills the dropdown; keeps `preferred` selected when it is listed. */
+        function populateLayers(list, preferred) {
+            state.suppressEvents = true;
+            try {
+                c.layerList.removeAll();
+                state.layers = list;
+                if (list.length === 0) {
+                    c.layerList.add("item", "(no Audio Amplitude layer found)");
+                    c.layerList.selection = 0;
+                    c.layerList.enabled = false;
+                    return;
+                }
+                c.layerList.enabled = true;
+                var selIndex = 0;
+                for (var k = 0; k < list.length; k++) {
+                    c.layerList.add("item", layerLabel(list[k]));
+                    if (sameLayer(list[k], preferred)) { selIndex = k; }
+                }
+                c.layerList.selection = selIndex;
+            } finally {
+                state.suppressEvents = false;
+                // Never keep amplitude data that belongs to a layer which is
+                // no longer the selected one (e.g. it was deleted and the
+                // list fell back to another layer).
+                if (state.amplitude && !sameLayer(state.amplitude.layer, selectedDescriptor())) {
+                    clearAmplitude();
+                }
+            }
+        }
+
+        function statusAfterRefresh(comp, list) {
+            if (list.length > 0) {
+                setStatus("Found " + list.length + " Audio Amplitude layer" + (list.length > 1 ? "s" : "") +
+                    " in \"" + comp.name + "\". Choose one and click Read Amplitude.", "ok");
+                return;
+            }
+            var audio = reader.listAudioLayerNames(comp);
+            if (audio.length > 0) {
+                setStatus("No Audio Amplitude layer in this comp yet. Select \"" + audio[0] +
+                    "\" and run Animation > Keyframe Assistant > Convert Audio to Keyframes (see How to...).", "warn");
+            } else {
+                setStatus("This composition has no audio layers. Add your music, then generate amplitude " +
+                    "keyframes (see How to...).", "warn");
+            }
+        }
+
+        /** Re-reads the active comp. Returns the comp or null. */
+        function refresh(keepStatus) {
+            var res = utils.getActiveComp();
+            if (!res.comp) {
+                state.compId = null;
+                showComp(null);
+                populateLayers([], null);
+                clearAmplitude();
+                if (!keepStatus) { setStatus(res.error, "warn"); }
+                return null;
+            }
+            var comp = res.comp;
+            var previous = selectedDescriptor();
+            if (state.compId !== comp.id) {
+                clearAmplitude();
+                previous = null;
+            }
+            state.compId = comp.id;
+            showComp(comp);
+
+            var list = reader.listAmplitudeLayers(comp);
+            // A layer chosen through "Use Selected" may not pass the strict
+            // auto-detection (e.g. a single renamed slider); keep it listed.
+            if (previous) {
+                var listed = false;
+                for (var k = 0; k < list.length; k++) {
+                    if (sameLayer(list[k], previous)) { listed = true; }
+                }
+                var prevLayer = listed ? null : utils.resolveLayer(comp, previous);
+                if (prevLayer && reader.describeLayerProblem(prevLayer) === null) {
+                    list.push(utils.describeLayer(prevLayer));
+                }
+            }
+            populateLayers(list, previous);
+            if (!keepStatus) { statusAfterRefresh(comp, list); }
+            return comp;
+        }
+
+        /**
+         * Returns the comp an action should work on, or null (status already
+         * set). See "Which comp" in the header comment.
+         */
+        function ensureComp() {
+            var res = utils.getActiveComp();
+            if (res.comp && res.comp.id !== state.compId) {
+                refresh(true);
+                setStatus("The active composition is now \"" + res.comp.name + "\". The panel was " +
+                    "refreshed: check the amplitude layer and try again.", "warn");
+                return null;
+            }
+            if (res.comp) { return res.comp; }
+            if (state.compId !== null) {
+                var comp = utils.findCompById(state.compId);
+                if (comp) { return comp; }
+            }
+            refresh(true);
+            setStatus(res.error, "error");
+            return null;
+        }
+
+        function useSelected() {
+            var comp = ensureComp();
+            if (!comp) { return; }
+            var sel = [];
+            try { sel = comp.selectedLayers || []; } catch (e) { sel = []; }
+            if (sel.length === 0) {
+                setStatus("Select the Audio Amplitude layer in the Timeline, then click Use Selected.", "error");
+                return;
+            }
+            if (sel.length > 1) {
+                setStatus(sel.length + " layers are selected. Select only the Audio Amplitude layer.", "error");
+                return;
+            }
+            var layer = sel[0];
+            var problem = reader.describeLayerProblem(layer);
+            if (problem) {
+                setStatus(problem, "error");
+                return;
+            }
+            var desc = utils.describeLayer(layer);
+            var list = state.layers.slice(0);
+            var found = false;
+            for (var k = 0; k < list.length; k++) {
+                if (sameLayer(list[k], desc)) { found = true; list[k] = desc; }
+            }
+            if (!found) { list.push(desc); }
+            if (!state.amplitude || !sameLayer(state.amplitude.layer, desc)) { clearAmplitude(); }
+            populateLayers(list, desc);
+            setStatus("Using \"" + layer.name + "\". Click Read Amplitude.", "ok");
+        }
+
+        function readAmplitude() {
+            var comp = ensureComp();
+            if (!comp) { return; }
+            var desc = selectedDescriptor();
+            if (!desc) {
+                setStatus("Choose an Audio Amplitude layer first, or select it in the Timeline and click " +
+                    "Use Selected. Click How to... if you have not created one yet.", "error");
+                return;
+            }
+            var layer = utils.resolveLayer(comp, desc);
+            if (!layer) {
+                refresh(true);
+                setStatus("The layer \"" + desc.name + "\" could not be found any more. The list was refreshed.", "error");
+                return;
+            }
+
+            setStatus("Reading amplitude keyframes...", "info");
+            var data = reader.read(comp, layer, {
+                onProgress: function (fraction) {
+                    setStatus("Reading amplitude keyframes... " + Math.round(fraction * 100) + "%", "info");
+                }
+            });
+            if (!data.ok) {
+                clearAmplitude();
+                setStatus(data.error, "error");
+                return;
+            }
+
+            state.amplitude = data;
+            c.ampInfo.text = reader.summarize(data, comp);
+            var msg = "Read " + data.count + " keyframes from \"" + data.effectName + "\" on \"" +
+                data.layerName + "\".";
+            if (data.warnings.length > 0) {
+                msg += " Warning: " + data.warnings[0];
+                if (data.warnings.length > 1) {
+                    msg += " (+" + (data.warnings.length - 1) + " more - hover for details)";
+                }
+                setStatus(msg, "warn");
+                c.status.helpTip = msg + "\n\n" + data.warnings.join("\n\n");
+            } else {
+                setStatus(msg + " Beat detection arrives in the next development stage.", "ok");
+            }
+        }
+
+        function showHowTo() {
+            alert(reader.CONVERT_INSTRUCTIONS, BeatSync.NAME + " - Amplitude keyframes");
+        }
+
+        function showAbout() {
+            var env = environment || {};
+            var lines = [
+                BeatSync.NAME + " " + BeatSync.VERSION,
+                BeatSync.STAGE,
+                "",
+                "After Effects: " + (env.aeVersion || "unknown"),
+                "Operating system: " + (env.os || "unknown"),
+                "Verified After Effects versions: " +
+                    (BeatSync.VERIFIED_AE_VERSIONS && BeatSync.VERIFIED_AE_VERSIONS.length ?
+                        BeatSync.VERIFIED_AE_VERSIONS.join(", ") : "none yet")
+            ];
+            alert(lines.join("\n"), "About " + BeatSync.NAME);
+        }
+
+        /** Wraps UI callbacks so unexpected errors become status messages, not crashes. */
+        function guard(name, fn) {
+            return function () {
+                if (state.suppressEvents) { return; }
+                try {
+                    fn();
+                } catch (e) {
+                    setStatus("Unexpected error in " + name + ": " + utils.errorMessage(e), "error");
+                }
+            };
+        }
+
+        c.refreshBtn.onClick = guard("Refresh", function () { refresh(false); });
+        c.useSelectedBtn.onClick = guard("Use Selected", useSelected);
+        c.howToBtn.onClick = guard("How to", showHowTo);
+        c.readBtn.onClick = guard("Read Amplitude", readAmplitude);
+        c.aboutBtn.onClick = guard("About", showAbout);
+        c.layerList.onChange = guard("layer list", function () {
+            var desc = selectedDescriptor();
+            if (state.amplitude && !sameLayer(state.amplitude.layer, desc)) {
+                clearAmplitude();
+                setStatus("Amplitude layer changed. Click Read Amplitude.", "info");
+            }
+        });
+
+        /* Layout & resize handling --------------------------------------- */
+        win.onResizing = win.onResize = function () {
+            try { this.layout.resize(); } catch (e) { /* layout is best-effort */ }
+        };
+
+        var controller = {
+            window: win,
+            isPanel: isPanel,
+            controls: c,
+            state: state,
+            actions: {
+                refresh: function () { refresh(false); },
+                useSelected: useSelected,
+                readAmplitude: readAmplitude,
+                showHowTo: showHowTo,
+                showAbout: showAbout,
+                setStatus: setStatus
+            }
+        };
+
+        // Initial state: show the current comp (if any) without failing.
+        guard("startup", function () { refresh(false); })();
+        if (environment && environment.warnings && environment.warnings.length) {
+            setStatus(environment.warnings.join(" "), "warn");
+        }
+
+        win.layout.layout(true);
+        win.layout.resize();
+        if (!isPanel) {
+            win.center();
+            win.show();
+        }
+        ui.instance = controller;
+        return controller;
+    };
+})((typeof $ !== "undefined" && $.global) ? $.global : this);

@@ -1,0 +1,375 @@
+"use strict";
+
+const assert = require("assert");
+const path = require("path");
+const { describe, test } = require("./lib/harness");
+const { createEnvironment, MODULES, ROOT } = require("./lib/env");
+
+const SAMPLE = require(path.join(__dirname, "sample_amplitude_data.json"));
+
+function keys() {
+    return SAMPLE.keyframes.map((k) => ({ time: k.time, value: k.value }));
+}
+
+/** Builds a project with an optional comp, then the panel inside a docked Panel. */
+function setup(build) {
+    const env = createEnvironment();
+    const BS = env.load(MODULES);
+    const ae = env.ae;
+    let comp = null;
+    if (build !== false) {
+        comp = env.app.project.addItem(new ae.CompItem({ name: "Music Comp", frameRate: 30, duration: 12 }));
+        env.app.project.activeItem = comp;
+        if (typeof build === "function") { build(comp, ae); }
+    }
+    const panel = new env.sui.Panel();
+    const ctl = BS.ui.buildPanel(panel, { ok: true, errors: [], warnings: [], aeVersion: "mock", os: "mock" });
+    return { env, BS, ae, comp, panel, ctl, c: ctl.controls };
+}
+
+function statusColor(c) {
+    const pen = c.status.graphics.foregroundColor;
+    return pen && pen.color ? pen.color.slice(0, 3).join(",") : "";
+}
+const RED = "1,0.45,0.45";
+const GREEN = "0.47,0.82,0.47";
+const AMBER = "0.96,0.76,0.32";
+
+describe("ui: panel construction", () => {
+    test("builds inside a dockable Panel without opening a window", () => {
+        const { ctl, panel } = setup();
+        assert.strictEqual(ctl.window, panel);
+        assert.strictEqual(ctl.isPanel, true);
+    });
+
+    test("opens a floating palette when not launched as a panel", () => {
+        const env = createEnvironment();
+        const BS = env.load(MODULES);
+        const ctl = BS.ui.buildPanel(env.global, null);
+        assert.strictEqual(ctl.isPanel, false);
+        assert.strictEqual(ctl.window.type, "palette");
+        assert.strictEqual(ctl.window.shown, true);
+    });
+
+    test("contains every control required by the specification", () => {
+        const { c } = setup();
+        ["title", "version", "compName", "compDetails", "refreshBtn", "layerList", "useSelectedBtn",
+            "howToBtn", "readBtn", "detectBtn", "createMarkersBtn", "clearMarkersBtn", "generateBtn",
+            "status", "intensity"].forEach((k) => assert.ok(c[k], "missing control " + k));
+        ["sensitivity", "threshold", "minSpacing", "smoothing"].forEach((k) => assert.ok(c.params[k], k));
+        ["animScale", "animOpacity", "animPosition"].forEach((k) => assert.ok(c.targets[k], k));
+        assert.ok(/^v\d+\.\d+\.\d+$/.test(c.version.text));
+    });
+
+    test("features from later stages are visibly disabled, with a reason", () => {
+        const { c } = setup();
+        [c.detectBtn, c.createMarkersBtn, c.clearMarkersBtn, c.generateBtn].forEach((b) => {
+            assert.strictEqual(b.enabled, false, b.text);
+            assert.ok(/Not available yet/.test(b.helpTip), b.text);
+        });
+    });
+});
+
+describe("ui: composition and layer discovery", () => {
+    test("no active composition shows a warning, not an error dialog", () => {
+        const { c, env } = setup(false);
+        assert.strictEqual(c.compName.text, "No composition");
+        assert.ok(/No active composition/.test(c.status.text));
+        assert.strictEqual(statusColor(c), AMBER);
+        assert.strictEqual(env.alerts.length, 0);
+        assert.strictEqual(c.layerList.enabled, false);
+    });
+
+    test("shows comp info and lists amplitude layers on startup", () => {
+        const { c, ctl } = setup((comp, ae) => {
+            comp.addLayer(new ae.Layer({ name: "song.wav", hasAudio: true }));
+            comp.addLayer(ae.amplitudeLayer(keys()), true);
+        });
+        assert.strictEqual(c.compName.text, "Music Comp");
+        assert.ok(/1920x1080 \| 30 fps/.test(c.compDetails.text), c.compDetails.text);
+        assert.ok(/2 layers/.test(c.compDetails.text));
+        assert.strictEqual(c.layerList.items.length, 1);
+        assert.strictEqual(c.layerList.items[0].text, "#1  Audio Amplitude");
+        assert.strictEqual(c.layerList.selection.index, 0);
+        assert.strictEqual(ctl.state.layers.length, 1);
+        assert.strictEqual(statusColor(c), GREEN);
+    });
+
+    test("comp with audio but no amplitude layer tells the user what to do", () => {
+        const { c } = setup((comp, ae) => {
+            comp.addLayer(new ae.Layer({ name: "song.wav", hasAudio: true }));
+        });
+        assert.ok(/Convert Audio to Keyframes/.test(c.status.text));
+        assert.ok(/song\.wav/.test(c.status.text));
+    });
+
+    test("comp without audio says so", () => {
+        const { c } = setup(() => {});
+        assert.ok(/no audio layers/.test(c.status.text));
+    });
+
+    test("How to... shows the Convert Audio to Keyframes instructions", () => {
+        const { c, env } = setup();
+        c.howToBtn.onClick();
+        assert.strictEqual(env.alerts.length, 1);
+        assert.ok(/Animation > Keyframe Assistant > Convert Audio to Keyframes/.test(env.alerts[0].message));
+    });
+
+    test("About shows version and that no AE version is verified yet", () => {
+        const { c, env } = setup();
+        c.aboutBtn.onClick();
+        assert.ok(/0\.1\.0/.test(env.alerts[0].message));
+        assert.ok(/Verified After Effects versions: none yet/.test(env.alerts[0].message));
+    });
+});
+
+describe("ui: Use Selected", () => {
+    test("nothing selected", () => {
+        const { c } = setup();
+        c.useSelectedBtn.onClick();
+        assert.ok(/Select the Audio Amplitude layer/.test(c.status.text));
+        assert.strictEqual(statusColor(c), RED);
+    });
+
+    test("several layers selected", () => {
+        const { c } = setup((comp, ae) => {
+            comp.addLayer(new ae.Layer({ name: "A", selected: true }));
+            comp.addLayer(new ae.Layer({ name: "B", selected: true }));
+        });
+        c.useSelectedBtn.onClick();
+        assert.ok(/2 layers are selected/.test(c.status.text));
+    });
+
+    test("selected audio layer explains Convert Audio to Keyframes", () => {
+        const { c } = setup((comp, ae) => {
+            comp.addLayer(new ae.Layer({ name: "song.wav", hasAudio: true, selected: true }));
+        });
+        c.useSelectedBtn.onClick();
+        assert.ok(/Convert Audio to Keyframes/.test(c.status.text));
+        assert.strictEqual(statusColor(c), RED);
+    });
+
+    test("selected hand-made amplitude slider is added to the list and survives Refresh", () => {
+        const { c, ctl } = setup((comp, ae) => {
+            comp.addLayer(new ae.Layer({ name: "My Amp", selected: true,
+                effects: [ae.sliderEffect("Amp", keys())] }));
+        });
+        assert.strictEqual(ctl.state.layers.length, 0);
+        c.useSelectedBtn.onClick();
+        assert.strictEqual(ctl.state.layers.length, 1);
+        assert.strictEqual(c.layerList.selection.text, "#1  My Amp");
+        c.refreshBtn.onClick();
+        assert.strictEqual(ctl.state.layers.length, 1);
+        assert.strictEqual(c.layerList.selection.text, "#1  My Amp");
+    });
+});
+
+describe("ui: Read Amplitude", () => {
+    test("reads data and shows a summary", () => {
+        const { c, ctl } = setup((comp, ae) => { comp.addLayer(ae.amplitudeLayer(keys())); });
+        c.readBtn.onClick();
+        assert.ok(ctl.state.amplitude && ctl.state.amplitude.ok);
+        assert.strictEqual(ctl.state.amplitude.count, 360);
+        assert.ok(/^360 amplitude keys/.test(c.ampInfo.text), c.ampInfo.text);
+        assert.ok(/Read 360 keyframes/.test(c.status.text), c.status.text);
+        assert.strictEqual(statusColor(c), GREEN);
+    });
+
+    test("without any amplitude layer gives guidance", () => {
+        const { c, ctl } = setup(() => {});
+        c.readBtn.onClick();
+        assert.strictEqual(ctl.state.amplitude, null);
+        assert.ok(/Choose an Audio Amplitude layer first/.test(c.status.text));
+    });
+
+    test("layer deleted after refresh: error and list refresh, no exception", () => {
+        let amp;
+        const { c, ctl, comp } = setup((cmp, ae) => { amp = cmp.addLayer(ae.amplitudeLayer(keys())); });
+        comp.removeLayer(amp);
+        c.readBtn.onClick();
+        assert.ok(/could not be found/.test(c.status.text), c.status.text);
+        assert.strictEqual(ctl.state.layers.length, 0);
+    });
+
+    test("layer moved after refresh is still found", () => {
+        let amp;
+        const { c, ctl, comp } = setup((cmp, ae) => {
+            amp = cmp.addLayer(ae.amplitudeLayer(keys()));
+            cmp.addLayer(new ae.Layer({ name: "BG" }));
+        });
+        comp.moveLayer(amp, 2);
+        c.readBtn.onClick();
+        assert.ok(ctl.state.amplitude && ctl.state.amplitude.ok, c.status.text);
+    });
+
+    test("keyframes removed after refresh: explicit error", () => {
+        let amp;
+        const { c, ctl } = setup((cmp, ae) => { amp = cmp.addLayer(ae.amplitudeLayer(keys())); });
+        amp.effects.property(3).property(1).keys = [];
+        c.readBtn.onClick();
+        assert.strictEqual(ctl.state.amplitude, null);
+        assert.ok(/no keyframes/.test(c.status.text));
+    });
+
+    test("warnings are shown, with full details in the tooltip", () => {
+        const { c, ctl } = setup((comp, ae) => {
+            comp.addLayer(ae.amplitudeLayer(keys(), { names: ["L", "R", "B"],
+                bothExtra: { expression: "x", expressionEnabled: true } }));
+        });
+        c.readBtn.onClick();
+        assert.ok(ctl.state.amplitude.ok);
+        assert.strictEqual(statusColor(c), AMBER);
+        assert.ok(/\+1 more/.test(c.status.text), c.status.text);
+        assert.ok(/expression/.test(c.status.helpTip));
+    });
+
+    test("switching the active comp refreshes instead of acting on the wrong comp", () => {
+        const { c, ctl, env, ae } = setup((comp, ae2) => { comp.addLayer(ae2.amplitudeLayer(keys())); });
+        const other = env.app.project.addItem(new ae.CompItem({ name: "Other" }));
+        env.app.project.activeItem = other;
+        c.readBtn.onClick();
+        assert.strictEqual(ctl.state.amplitude, null);
+        assert.ok(/active composition is now "Other"/.test(c.status.text));
+        assert.strictEqual(c.compName.text, "Other");
+    });
+
+    test("falls back to the panel's comp when no comp is active", () => {
+        const { c, ctl, env } = setup((comp, ae) => { comp.addLayer(ae.amplitudeLayer(keys())); });
+        env.app.project.activeItem = null;
+        c.readBtn.onClick();
+        assert.ok(ctl.state.amplitude && ctl.state.amplitude.ok, c.status.text);
+    });
+
+    test("refresh after the read layer was deleted drops its data", () => {
+        let a;
+        const { c, ctl, comp } = setup((cmp, ae) => {
+            a = cmp.addLayer(ae.amplitudeLayer(keys()));
+            cmp.addLayer(ae.amplitudeLayer(keys(), { layerName: "Audio Amplitude 2" }));
+        });
+        c.readBtn.onClick();
+        assert.ok(ctl.state.amplitude);
+        comp.removeLayer(a);
+        c.refreshBtn.onClick();
+        assert.strictEqual(c.layerList.selection.text, "#1  Audio Amplitude 2");
+        assert.strictEqual(ctl.state.amplitude, null);
+        assert.ok(/Found 1 Audio Amplitude layer/.test(c.status.text), c.status.text);
+    });
+
+    test("refresh keeps data for the same layer", () => {
+        const { c, ctl } = setup((cmp, ae) => { cmp.addLayer(ae.amplitudeLayer(keys())); });
+        c.readBtn.onClick();
+        c.refreshBtn.onClick();
+        assert.ok(ctl.state.amplitude && ctl.state.amplitude.ok);
+    });
+
+    test("choosing another layer clears previously read data", () => {
+        const { c, ctl } = setup((comp, ae) => {
+            comp.addLayer(ae.amplitudeLayer(keys()));
+            comp.addLayer(ae.amplitudeLayer(keys(), { layerName: "Audio Amplitude 2" }));
+        });
+        c.readBtn.onClick();
+        assert.ok(ctl.state.amplitude);
+        c.layerList.selection = 1;
+        assert.strictEqual(ctl.state.amplitude, null);
+        assert.ok(/Amplitude layer changed/.test(c.status.text));
+    });
+
+    test("unexpected exceptions become status messages", () => {
+        const { c, env } = setup();
+        env.global.BeatSync.audioReader.listAmplitudeLayers = () => { throw new Error("boom"); };
+        c.refreshBtn.onClick();
+        assert.ok(/Unexpected error in Refresh: boom/.test(c.status.text), c.status.text);
+    });
+});
+
+describe("ui: parameter controls", () => {
+    test("typed values are clamped, persisted and synced to the slider", () => {
+        const { c, env } = setup();
+        const p = c.params.minSpacing;
+        p.field.text = "5000";
+        p.field.onChange();
+        assert.strictEqual(p.value, 2000);
+        assert.strictEqual(p.slider.value, 2000);
+        assert.strictEqual(p.field.text, "2000");
+        assert.strictEqual(env.app.settings.store["BeatSync/minSpacing"], "2000");
+    });
+
+    test("invalid typed values revert", () => {
+        const { c } = setup();
+        const p = c.params.sensitivity;
+        const before = p.value;
+        p.field.text = "lots";
+        p.field.onChange();
+        assert.strictEqual(p.value, before);
+        assert.strictEqual(p.field.text, String(before));
+    });
+
+    test("slider changes update the field and are rounded", () => {
+        const { c } = setup();
+        const p = c.params.threshold;
+        p.slider.value = 42.7;
+        p.slider.onChanging();
+        assert.strictEqual(p.field.text, "43");
+        p.slider.onChange();
+        assert.strictEqual(p.value, 43);
+    });
+
+    test("settings are restored when the panel is reopened", () => {
+        const env = createEnvironment();
+        const BS = env.load(MODULES);
+        env.app.settings.saveSetting("BeatSync", "intensity", "80");
+        env.app.settings.saveSetting("BeatSync", "animOpacity", "true");
+        const ctl = BS.ui.buildPanel(new env.sui.Panel(), null);
+        assert.strictEqual(ctl.controls.intensity.value, 80);
+        assert.strictEqual(ctl.controls.targets.animOpacity.value, true);
+        assert.strictEqual(ctl.controls.targets.animScale.value, true);
+    });
+});
+
+describe("bootstrap: launcher and environment", () => {
+    test("BeatSync.jsx finds ./src, loads every module and builds the panel", () => {
+        const env = createEnvironment();
+        const panel = new env.sui.Panel();
+        env.runScript(path.join(ROOT, "BeatSync.jsx"), panel);
+        assert.strictEqual(env.alerts.length, 0, env.alerts.map((a) => a.message).join("\n"));
+        const BS = env.global.BeatSync;
+        assert.ok(BS.utils && BS.audioReader && BS.ui);
+        assert.strictEqual(BS.ui.instance.window, panel);
+        assert.deepStrictEqual(Array.from(BS.MODULES), MODULES);
+    });
+
+    test("main.jsx and the test environment agree on the module list", () => {
+        const env = createEnvironment();
+        env.load([path.join(ROOT, "src", "main.jsx")]);
+        assert.deepStrictEqual(Array.from(env.global.BeatSync.MODULES), MODULES);
+    });
+
+    test("missing module is reported in an alert", () => {
+        const env = createEnvironment();
+        env.load([path.join(ROOT, "src", "main.jsx")]);
+        env.global.BeatSync.MODULES = ["utils.jsx", "does_not_exist.jsx"];
+        const res = env.global.BeatSync.boot(new env.sandbox.Folder(path.join(ROOT, "src")), new env.sui.Panel());
+        assert.strictEqual(res, null);
+        assert.ok(/Missing module does_not_exist\.jsx/.test(env.alerts[0].message));
+    });
+
+    test("running in another Adobe host is refused", () => {
+        const env = createEnvironment({ host: "photoshop" });
+        env.load([path.join(ROOT, "src", "main.jsx")]);
+        const res = env.global.BeatSync.boot(new env.sandbox.Folder(path.join(ROOT, "src")), new env.sui.Panel());
+        assert.strictEqual(res, null);
+        assert.ok(/must be run from Adobe After Effects/.test(env.alerts[0].message));
+    });
+
+    test("launcher outside its folder layout explains the installation problem", () => {
+        const env = createEnvironment();
+        const fs = require("fs");
+        const os = require("os");
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), "beatsync-"));
+        const copy = path.join(dir, "BeatSync.jsx");
+        fs.copyFileSync(path.join(ROOT, "BeatSync.jsx"), copy);
+        env.runScript(copy, new env.sui.Panel());
+        fs.rmSync(dir, { recursive: true, force: true });
+        assert.ok(/could not find its program files/.test(env.alerts[0].message));
+    });
+});

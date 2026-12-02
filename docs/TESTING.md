@@ -1,0 +1,84 @@
+# Testing BeatSync
+
+There are two layers of testing. Both are required.
+
+## 1. Automated (no After Effects needed)
+
+```
+npm install
+npm test
+```
+
+This runs the ES3 compatibility check and the tests against mocked
+After Effects and ScriptUI APIs. It catches logic errors and syntax that
+ExtendScript would reject. It **cannot** confirm real After Effects
+behaviour, panel layout or performance.
+
+## 2. Inside After Effects (manual)
+
+Run this checklist on every After Effects version and OS you intend to
+support, and record the results in the table at the end. After a version
+passes, add it to `BeatSync.VERIFIED_AE_VERSIONS` in `src/main.jsx`. Only
+then may it be listed as supported.
+
+Prepare: a composition (e.g. 1920x1080, 30 fps) with a 1-3 minute music
+track, and a second composition with no audio.
+
+### Stage 1: panel and environment
+
+- [ ] Installed per INSTALLATION.md, **Window > BeatSync.jsx** opens the panel.
+- [ ] Panel docks into a frame; resizing narrow/wide/tall keeps controls usable (no clipped buttons, sliders stretch).
+- [ ] Text is readable in the dark UI. Status colours (green/amber/red) are visible. Check the default theme and the brightness setting if changed.
+- [ ] Undocked (floating) panel works too.
+- [ ] **File > Scripts > Run Script File** on the repository's `BeatSync.jsx` opens a floating palette.
+- [ ] With no project item open: the panel shows "No composition" and an amber message. No error dialogs.
+- [ ] **?** shows version, AE version and OS.
+- [ ] Disabled buttons (Detect, Markers, Generate) can't be clicked and their tooltips say why.
+- [ ] Changing slider/field values, closing and reopening the panel (and restarting AE) restores them.
+- [ ] Typing `abc` in a field reverts it; typing `99999` clamps it.
+- [ ] Move `BeatSync/src` away: launcher shows the "could not find its program files" alert. Restore it.
+
+### Stage 2: amplitude reading
+
+- [ ] Comp with audio but no amplitude layer: Refresh suggests Convert Audio to Keyframes and names the audio layer.
+- [ ] Select the audio layer, **Use Selected**: explains Convert Audio to Keyframes.
+- [ ] **How to...** text matches the real menu path in this AE version.
+- [ ] Run Convert Audio to Keyframes. **Refresh** lists "#1  Audio Amplitude".
+- [ ] **Read Amplitude** reports N keyframes. Confirm N equals the keyframe count on the *Both Channels* slider (select the property and check the keyframe navigator or count with the Graph Editor).
+- [ ] The first/last times shown match the first/last keyframes of *Both Channels* in the Timeline.
+- [ ] The "loudest at" time matches the highest keyframe in the Graph Editor.
+- [ ] **Time base:** drag the Audio Amplitude layer 1 s later in the timeline, Read again. The first time moves by +1 s. This confirms `keyTime()` returns composition time for shifted layers.
+- [ ] **Start timecode:** set the comp's Start Timecode to 01:00:00:00. Times display as 1:00:xx. Reading still succeeds.
+- [ ] Slider with an expression (e.g. `value*2`): warning shown, values unchanged.
+- [ ] Delete some keyframes in the middle: gap warning.
+- [ ] Delete all *Both Channels* keyframes: "has no keyframes" error.
+- [ ] Delete the Audio Amplitude layer after Refresh, then Read: error, list refreshes, no crash.
+- [ ] Reorder layers after Refresh, then Read: still reads the right layer.
+- [ ] Switch to the other comp, click Read: panel refreshes to the new comp with an amber message.
+- [ ] Two Audio Amplitude layers: choosing the other one in the dropdown clears the read data.
+- [ ] **Localized AE (if available):** Convert Audio to Keyframes still detected (position fallback warning shown). Confirm the third slider really is "Both Channels".
+- [ ] **Mono audio:** check whether Convert Audio to Keyframes still creates three sliders, and that reading works.
+- [ ] **Performance:** a 3-4 minute track at 30 fps (~6,000-7,000 keys) reads in an acceptable time (record seconds). The progress percentage updates.
+- [ ] Undo history: Read Amplitude adds no undo steps (it doesn't modify the project).
+
+### Results
+
+| Date | Tester | AE version | OS | Stage | Result | Notes |
+|------|--------|-----------|----|-------|--------|-------|
+| | | | | | | |
+
+## Known assumptions to confirm in After Effects
+
+These are based on Adobe's scripting documentation and common practice, but
+haven't been observed in the application yet:
+
+1. `Property.keyTime()` returns composition time (0-based, ignoring Start
+   Timecode) and already includes the layer's time offset.
+2. Convert Audio to Keyframes creates the sliders in the order Left, Right,
+   Both, in every language.
+3. Setting `DropDownList.selection` from code fires `onChange` (the panel
+   guards against this either way).
+4. `$.evalFile` evaluates modules in the global scope (modules also use
+   `$.global` explicitly, so they don't depend on it).
+5. `Layer.id` exists only in recent AE versions. Older versions fall back to
+   index + name matching.

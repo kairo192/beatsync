@@ -1,0 +1,202 @@
+/*
+ * Minimal mock of the After Effects scripting DOM used by BeatSync.
+ *
+ * IMPORTANT: this mock reproduces the documented API surface BeatSync calls
+ * (1-based collections, keyTime/keyValue, matchNames, "Object is invalid"
+ * errors on deleted objects). It cannot prove how the real application
+ * behaves - see docs/TESTING.md for the checks that must be run inside
+ * After Effects.
+ */
+"use strict";
+
+let nextId = 1;
+
+/** Wraps an object so any property access throws once it is invalidated. */
+function invalidatable(target) {
+    return new Proxy(target, {
+        get(obj, key, receiver) {
+            if (obj.__invalid && key !== "__invalid" && key !== "__target") {
+                throw new Error("Object is invalid");
+            }
+            if (key === "__target") { return obj; }
+            return Reflect.get(obj, key, receiver);
+        }
+    });
+}
+
+class Property {
+    constructor(opts) {
+        this.name = opts.name || "Slider";
+        this.matchName = opts.matchName || "ADBE Slider Control-0001";
+        this.keys = (opts.keys || []).map((k) => ({ time: k.time, value: k.value }));
+        this.value = opts.value !== undefined ? opts.value : 0;
+        this.expression = opts.expression || "";
+        this.expressionEnabled = !!opts.expressionEnabled;
+        this.keyTimeCalls = 0;
+    }
+    get numKeys() { return this.keys.length; }
+    checkIndex(i) {
+        if (i < 1 || i > this.keys.length || Math.floor(i) !== i) {
+            throw new Error("After Effects error: keyIndex " + i + " out of range");
+        }
+    }
+    keyTime(i) { this.checkIndex(i); this.keyTimeCalls++; return this.keys[i - 1].time; }
+    keyValue(i) { this.checkIndex(i); return this.keys[i - 1].value; }
+}
+
+class PropertyGroup {
+    constructor(name, matchName, children) {
+        this.name = name;
+        this.matchName = matchName;
+        this.children = children || [];
+    }
+    get numProperties() { return this.children.length; }
+    property(ref) {
+        if (typeof ref === "number") {
+            return this.children[ref - 1] || null;
+        }
+        for (const c of this.children) {
+            if (c.name === ref || c.matchName === ref) { return c; }
+        }
+        return null;
+    }
+}
+
+function sliderEffect(name, keys, extra) {
+    const prop = new Property(Object.assign({ name: "Slider", keys: keys }, extra || {}));
+    return new PropertyGroup(name, "ADBE Slider Control", [prop]);
+}
+
+class Layer {
+    constructor(opts) {
+        this.name = opts.name || "Layer";
+        this.hasAudio = !!opts.hasAudio;
+        this.selected = !!opts.selected;
+        this.id = opts.id !== undefined ? opts.id : nextId++;
+        this.index = 0; // set by the comp
+        this.noEffects = !!opts.noEffects; // cameras/lights have no Effects group
+        this.effects = new PropertyGroup("Effects", "ADBE Effect Parade", opts.effects || []);
+    }
+    property(ref) {
+        if (ref === "ADBE Effect Parade" || ref === "Effects") {
+            return this.noEffects ? null : this.effects;
+        }
+        return null;
+    }
+}
+
+class CompItem {
+    constructor(opts) {
+        this.name = opts.name || "Comp 1";
+        this.id = opts.id !== undefined ? opts.id : nextId++;
+        this.width = opts.width || 1920;
+        this.height = opts.height || 1080;
+        this.frameRate = opts.frameRate || 30;
+        this.frameDuration = 1 / this.frameRate;
+        this.duration = opts.duration !== undefined ? opts.duration : 10;
+        this.displayStartTime = opts.displayStartTime || 0;
+        this._layers = [];
+    }
+    get numLayers() { return this._layers.length; }
+    layer(i) {
+        const l = this._layers[i - 1];
+        if (!l) { throw new Error("After Effects error: layer index " + i + " out of range"); }
+        return l;
+    }
+    get selectedLayers() { return this._layers.filter((l) => l.selected); }
+    /** Adds a layer (wrapped so it can be invalidated) at the top or bottom. */
+    addLayer(layer, atTop) {
+        const wrapped = invalidatable(layer);
+        if (atTop) { this._layers.unshift(wrapped); } else { this._layers.push(wrapped); }
+        this._reindex();
+        return wrapped;
+    }
+    removeLayer(wrapped) {
+        this._layers = this._layers.filter((l) => l !== wrapped);
+        wrapped.__target.__invalid = true;
+        this._reindex();
+    }
+    moveLayer(wrapped, newIndex) {
+        this._layers = this._layers.filter((l) => l !== wrapped);
+        this._layers.splice(newIndex - 1, 0, wrapped);
+        this._reindex();
+    }
+    _reindex() {
+        this._layers.forEach((l, i) => { l.__target.index = i + 1; });
+    }
+}
+
+class FootageItem {
+    constructor(name) { this.name = name; this.id = nextId++; }
+}
+
+function createSettings() {
+    const store = {};
+    return {
+        store,
+        haveSetting(section, key) { return Object.prototype.hasOwnProperty.call(store, section + "/" + key); },
+        getSetting(section, key) { return store[section + "/" + key]; },
+        saveSetting(section, key, value) {
+            if (typeof value !== "string") { throw new Error("saveSetting expects a string"); }
+            store[section + "/" + key] = value;
+        }
+    };
+}
+
+function createApp() {
+    const items = [];
+    const project = {
+        activeItem: null,
+        get numItems() { return items.length; },
+        item(i) { return items[i - 1]; },
+        addItem(it) { items.push(it); return it; }
+    };
+    const app = {
+        version: "99.0x0 (mock)",
+        project,
+        settings: createSettings(),
+        undoDepth: 0,
+        undoGroups: [],
+        beginUndoGroup(name) { this.undoDepth++; this.undoGroups.push(name); },
+        endUndoGroup() { this.undoDepth--; }
+    };
+    return app;
+}
+
+/** Keyframe list from an array of values, one per frame starting at startTime. */
+function framesToKeys(values, frameRate, startTime) {
+    const start = startTime || 0;
+    return values.map((v, i) => ({ time: start + i / frameRate, value: v }));
+}
+
+/**
+ * Builds a layer shaped like the result of Convert Audio to Keyframes.
+ * opts.names lets tests simulate localized effect names.
+ */
+function amplitudeLayer(keys, opts) {
+    const o = opts || {};
+    const names = o.names || ["Left Channel", "Right Channel", "Both Channels"];
+    const left = keys.map((k) => ({ time: k.time, value: k.value * 0.9 }));
+    const right = keys.map((k) => ({ time: k.time, value: k.value * 1.1 }));
+    return new Layer({
+        name: o.layerName || "Audio Amplitude",
+        effects: [
+            sliderEffect(names[0], left),
+            sliderEffect(names[1], right),
+            sliderEffect(names[2], keys, o.bothExtra)
+        ]
+    });
+}
+
+module.exports = {
+    Property,
+    PropertyGroup,
+    Layer,
+    CompItem,
+    FootageItem,
+    createApp,
+    sliderEffect,
+    amplitudeLayer,
+    framesToKeys,
+    invalidatable
+};

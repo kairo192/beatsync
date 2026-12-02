@@ -1,0 +1,104 @@
+# BeatSync User Guide
+
+> Version 0.1.0 (development preview). This guide covers what works today
+> (choosing and reading amplitude data). Beat detection, markers and
+> animation are **not implemented yet**. Their controls are visible but
+> disabled.
+
+## How BeatSync works
+
+BeatSync does not open or decode audio files. After Effects can already
+measure the loudness of a soundtrack frame by frame with **Convert Audio to
+Keyframes**. BeatSync reads that data and, in later versions, finds the beats
+in it.
+
+```
+audio layer --(Convert Audio to Keyframes)--> "Audio Amplitude" layer
+            --(BeatSync: Read Amplitude)-----> amplitude values per frame
+            --(BeatSync: Detect Beats)-------> beat times        [stage 3]
+            --> markers / pulse animation                        [stages 4-5]
+```
+
+## 1. Create amplitude keyframes
+
+1. Open your composition and add the music (or a video with sound).
+2. Select the audio layer in the Timeline.
+3. Choose **Animation > Keyframe Assistant > Convert Audio to Keyframes**.
+4. After Effects adds a null layer named **Audio Amplitude** with three
+   Slider Control effects: *Left Channel*, *Right Channel* and *Both
+   Channels*. Each has one keyframe per frame.
+
+If the keyframes don't cover the whole song, check the composition's work
+area and the audio layer's in and out points, then run the command again.
+
+The **How to...** button in the panel shows these steps too.
+
+## 2. Choose the amplitude layer
+
+When the panel opens or you click **Refresh**, BeatSync reads the active
+composition:
+
+- **Composition** shows its name, size, frame rate, duration and layer count.
+- **Audio Amplitude** lists every layer that looks like a Convert Audio to
+  Keyframes result.
+
+You can also select the layer in the Timeline and click **Use Selected**.
+This also works with a layer that has a single keyframed slider you made
+yourself.
+
+If you switch to another composition, BeatSync notices on your next click,
+refreshes, and asks you to try again. It never acts on a composition you
+can't see in the panel.
+
+### Localized After Effects
+
+In non-English versions of After Effects, the layer and slider names are
+translated. BeatSync finds the effects by their internal (language-neutral)
+type. When there is no slider called "Both Channels", it uses the third of
+the three sliders, which is where After Effects stores the combined
+channels, and shows a warning saying so. If BeatSync can't decide, rename
+the right slider effect to `Both Channels`.
+
+## 3. Read the amplitude
+
+Click **Read Amplitude**. BeatSync reads every Both Channels keyframe and
+shows:
+
+- the number of keyframes and the time range they cover,
+- the lowest and highest amplitude values,
+- where the loudest moment is.
+
+Reading never modifies your project.
+
+### Messages you may see
+
+| Message | Meaning |
+|---------|---------|
+| *... has no keyframes* | The slider exists but holds no data. Run Convert Audio to Keyframes. |
+| *... contains audio but no amplitude keyframes yet* | You selected the audio layer itself. Convert it first, then use the new Audio Amplitude layer. |
+| *All amplitude values are identical* | The audio is silent or muted in this range. There is nothing to detect. |
+| *keyframe(s) outside the composition duration were ignored* | The amplitude layer extends beyond the comp. Only data inside the comp is used. |
+| *Keyframes are spaced ... ms apart, but this comp's frames are ...* | The amplitude layer was made in a comp with another frame rate. Timing stays correct because it comes from the keyframes. |
+| *gap(s) found between amplitude keyframes* | Some keyframes were deleted or moved. No beats can be found inside gaps. |
+| *The slider has an expression* | BeatSync reads the keyframes and ignores the expression. |
+
+Hover over the status line to see every warning in full.
+
+## 4. Detection, markers and animation (coming next)
+
+The following controls are already in the panel so you can see the planned
+layout. They are disabled until their stage is implemented and tested:
+
+- **Sensitivity, Threshold, Min spacing, Smoothing** and **Detect Beats** (stage 3)
+- **Create Markers** and **Clear Generated** (stage 4). Generated markers
+  will be tagged so that clearing them never touches your own markers.
+- **Scale / Opacity / Position**, **Intensity** and **Generate Animation**
+  (stage 5)
+
+The slider values and checkboxes you set are remembered between sessions.
+
+## About box
+
+The **?** button shows the BeatSync version, your After Effects version and
+operating system, and the After Effects versions BeatSync has been verified
+with. That list is empty for this preview.
