@@ -9,8 +9,9 @@ After Effects already produces with
 *Both Channels* slider keyframes, and analyses those values. If that data is
 missing, BeatSync tells you how to create it. It never makes it up.
 
-> **Status: development preview (v0.1.0). Not ready for release.**
-> Only the panel and amplitude reading (stages 1-2) are implemented.
+> **Status: development preview (v0.2.0). Not ready for release.**
+> The panel, amplitude reading and beat detection (stages 1-3) are
+> implemented. Markers and animation are not.
 > BeatSync has **not yet been run in Adobe After Effects**. All testing so far
 > uses mocks of the After Effects scripting API (see
 > [Testing](#testing)). No After Effects version is claimed as supported.
@@ -21,7 +22,7 @@ missing, BeatSync tells you how to create it. It never makes it up.
 |-------|-------|--------|
 | 1 | ScriptUI panel, environment validation | Implemented, tested against mocks only |
 | 2 | Reading amplitude keyframes | Implemented, tested against mocks only |
-| 3 | Beat (peak) detection | Not started. UI controls are present but disabled |
+| 3 | Beat (peak) detection | Implemented, tested on synthetic data and mocks only |
 | 4 | Timeline markers (create / clear generated) | Not started. Buttons disabled |
 | 5 | Scale / opacity / position pulse animation | Not started. Button disabled |
 | 6 | Error-handling review, packaging | Not started |
@@ -54,13 +55,15 @@ src/
   main.jsx                Bootstrap: loads modules, checks the environment
   utils.jsx               Shared helpers (ES3 replacements, AE lookups, prefs, undo)
   audio_reader.jsx        Finds Audio Amplitude layers, reads Both Channels keyframes
+  beat_detector.jsx       Peak detection (threshold, sensitivity, spacing, smoothing)
   ui.jsx                  ScriptUI panel and controller
-  (stage 3+) beat_detector.jsx, marker_manager.jsx, animation_engine.jsx
+  (stage 4+) marker_manager.jsx, animation_engine.jsx
 tests/
   run_tests.js            Runs everything (npm test)
   es3_check.js            ExtendScript (ES3) syntax/API compatibility check
   utils_tests.js          \
   audio_reader_tests.js    > Tests against a mocked AE DOM + ScriptUI
+  beat_detector_tests.js  |
   ui_tests.js             /
   lib/                    Mocks and the test harness
   sample_amplitude_data.json   Synthetic amplitude fixture (120 BPM)

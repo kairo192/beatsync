@@ -84,7 +84,10 @@ function checkFile(file) {
         const label = tok.type.label;
         if (label === "name") {
             const isMember = prev && prev.type.label === ".";
-            if (isMember && FORBIDDEN_MEMBERS.indexOf(tok.value) !== -1 && !ALLOWED_MEMBER_CONTEXT[tok.value]) {
+            // Only calls matter: `.values(` is the missing ES5+ API, while
+            // `data.values` is an ordinary property of our own objects.
+            const isCall = tokens[i + 1] && tokens[i + 1].type.label === "(";
+            if (isMember && isCall && FORBIDDEN_MEMBERS.indexOf(tok.value) !== -1 && !ALLOWED_MEMBER_CONTEXT[tok.value]) {
                 problems.push(rel + ":" + tok.loc.start.line + " ." + tok.value +
                     " is not available in ExtendScript (ES3)");
             }

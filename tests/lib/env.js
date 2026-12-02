@@ -113,6 +113,6 @@ function createEnvironment(opts) {
 }
 
 /** The module list in load order (mirrors BeatSync.MODULES in main.jsx). */
-const MODULES = ["utils.jsx", "audio_reader.jsx", "ui.jsx"];
+const MODULES = ["utils.jsx", "audio_reader.jsx", "beat_detector.jsx", "ui.jsx"];
 
 module.exports = { createEnvironment, MODULES, ROOT, SRC };

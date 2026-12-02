@@ -4,6 +4,27 @@ All notable changes to BeatSync are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.2.0] - Unreleased (development preview)
+
+Stage 3. Not yet run in Adobe After Effects.
+
+### Added
+- `src/beat_detector.jsx`: peak detection on the amplitude envelope with
+  configurable threshold, sensitivity (required rise, measured against both
+  the loudness range and the peak's own level), minimum spacing (strongest
+  peak wins) and smoothing. Beat times are refined to the loudest raw frame
+  and taken unchanged from the keyframe times. Approximate tempo from the
+  median beat gap.
+- Panel: Detect Beats, with detection settings enabled and persisted. Shows
+  a beat summary with the full list in its tooltip. Explains empty results
+  and invalidates results when settings, layer or comp change.
+- `tests/beat_detector_tests.js`: 24 tests on synthetic sample data and
+  edge cases (plateaus, noise, flat input, non-uniform times, spacing ties).
+
+### Changed
+- The ES3 check flags missing ES5+ methods only when they are called, so
+  data properties such as `values` are no longer false positives.
+
 ## [0.1.0] - Unreleased (development preview)
 
 Stages 1 and 2. Not yet run in Adobe After Effects.

@@ -26,19 +26,29 @@
     var BeatSync = g.BeatSync = g.BeatSync || {};
     var utils = BeatSync.utils;
     var reader = BeatSync.audioReader;
+    var detector = BeatSync.beatDetector;
 
     var ui = BeatSync.ui = {};
 
-    /** Detection parameters. Semantics are implemented in beat_detector.jsx (stage 3). */
+    /**
+     * Detection parameters. Ranges and defaults come from
+     * beatDetector.PARAMS so the UI and the algorithm can never disagree.
+     */
+    function detectionParam(key, label, unit, tip) {
+        var p = detector.PARAMS[key];
+        return { key: key, label: label, min: p.min, max: p.max, def: p.def, unit: unit, tip: tip };
+    }
     ui.DETECTION_PARAMS = [
-        { key: "sensitivity", label: "Sensitivity", min: 0, max: 100, def: 50, unit: "%",
-            tip: "How readily a rise in amplitude counts as a beat. Higher finds more, softer beats." },
-        { key: "threshold", label: "Threshold", min: 0, max: 100, def: 30, unit: "%",
-            tip: "Peaks quieter than this percentage of the amplitude range are ignored." },
-        { key: "minSpacing", label: "Min spacing", min: 50, max: 2000, def: 250, unit: "ms",
-            tip: "Minimum time between two detected beats." },
-        { key: "smoothing", label: "Smoothing", min: 0, max: 10, def: 1, unit: "fr",
-            tip: "Moving-average window in frames applied before peak detection. 0 = off." }
+        detectionParam("sensitivity", "Sensitivity", "%",
+            "How small a sudden rise in loudness may be and still count as a beat. " +
+            "Higher finds more, softer beats."),
+        detectionParam("threshold", "Threshold", "%",
+            "Peaks quieter than this percentage of the track's loudness range are ignored."),
+        detectionParam("minSpacing", "Min spacing", "ms",
+            "Minimum time between two beats. When peaks are closer, the louder one is kept."),
+        detectionParam("smoothing", "Smoothing", "fr",
+            "Smoothing radius in frames applied before detection (0 = off). Beat times still come " +
+            "from the unsmoothed peak. High values can merge beats that are close together.")
     ];
 
     ui.INTENSITY_PARAM = { key: "intensity", label: "Intensity", min: 0, max: 100, def: 50, unit: "%",
@@ -51,6 +61,8 @@
     ];
 
     var NOT_YET = "Not available yet: planned for development stage ";
+    var NO_BEATS_TEXT = "No beats detected yet.";
+    var MAX_BEATS_IN_TOOLTIP = 64;
 
     var COLORS = {
         info: [0.78, 0.78, 0.78],
@@ -207,6 +219,7 @@
             compId: null,
             layers: [],          // descriptors shown in the layer dropdown
             amplitude: null,     // last successful audioReader.read() result
+            beats: null,         // last successful beatDetector.detect() result (for state.amplitude)
             suppressEvents: false
         };
 
@@ -250,13 +263,13 @@
         for (var i = 0; i < ui.DETECTION_PARAMS.length; i++) {
             var p = ui.DETECTION_PARAMS[i];
             c.params[p.key] = addParamRow(detSec, p);
-            c.params[p.key].setEnabled(false, NOT_YET + "3 (beat detection).");
         }
-        c.detectBtn = addButton(detSec, "Detect Beats", NOT_YET + "3 (beat detection).", false);
+        c.detectBtn = addButton(detSec, "Detect Beats",
+            "Find beats in the amplitude data read above. Does not modify the project.");
         var markerRow = addRow(detSec);
         c.createMarkersBtn = addButton(markerRow, "Create Markers", NOT_YET + "4 (timeline markers).", false);
         c.clearMarkersBtn = addButton(markerRow, "Clear Generated", NOT_YET + "4 (timeline markers).", false);
-        c.beatInfo = addInfoText(detSec, "Beat detection is not implemented yet (stage 3).", 1);
+        c.beatInfo = addInfoText(detSec, NO_BEATS_TEXT, 1);
         setTextColor(c.beatInfo, COLORS.dim);
 
         /* Animation ------------------------------------------------------- */
@@ -295,9 +308,16 @@
             try { if (typeof win.update === "function") { win.update(); } } catch (e) { /* repaint is best-effort */ }
         }
 
+        function clearBeats() {
+            state.beats = null;
+            c.beatInfo.text = NO_BEATS_TEXT;
+            c.beatInfo.helpTip = "";
+        }
+
         function clearAmplitude() {
             state.amplitude = null;
             c.ampInfo.text = "No amplitude data read yet.";
+            clearBeats();
         }
 
         function showComp(comp) {
@@ -524,7 +544,72 @@
                 setStatus(msg, "warn");
                 c.status.helpTip = msg + "\n\n" + data.warnings.join("\n\n");
             } else {
-                setStatus(msg + " Beat detection arrives in the next development stage.", "ok");
+                setStatus(msg + " Click Detect Beats.", "ok");
+            }
+        }
+
+        function detectionOptions() {
+            var o = {};
+            for (var k = 0; k < ui.DETECTION_PARAMS.length; k++) {
+                var key = ui.DETECTION_PARAMS[k].key;
+                o[key] = c.params[key].value;
+            }
+            return o;
+        }
+
+        function beatListText(res, comp) {
+            var lines = ["Beat times (strength):"];
+            var shown = Math.min(res.count, MAX_BEATS_IN_TOOLTIP);
+            for (var k = 0; k < shown; k++) {
+                var b = res.beats[k];
+                lines.push(utils.formatCompTime(b.time, comp) + "  (" + Math.round(b.strength * 100) + "%)");
+            }
+            if (res.count > shown) { lines.push("... and " + (res.count - shown) + " more"); }
+            return lines.join("\n");
+        }
+
+        /**
+         * Runs beat detection on the amplitude data already read. Pure
+         * computation on cached values: the project is not modified, so no
+         * undo group is needed.
+         */
+        function detectBeats() {
+            var comp = ensureComp();
+            if (!comp) { return; }
+            if (!state.amplitude || state.amplitude.compId !== comp.id) {
+                clearBeats();
+                setStatus("Read the amplitude data first: choose the Audio Amplitude layer and click " +
+                    "Read Amplitude, then Detect Beats.", "error");
+                return;
+            }
+            var res = detector.detect(state.amplitude.times, state.amplitude.values, detectionOptions());
+            if (!res.ok) {
+                clearBeats();
+                setStatus(res.error, "error");
+                return;
+            }
+            state.beats = res;
+            c.beatInfo.text = detector.summarize(res, comp);
+            c.beatInfo.helpTip = res.count > 0 ? beatListText(res, comp) : "";
+
+            if (res.count === 0) {
+                setStatus(res.flat ?
+                    "The amplitude is flat after smoothing; there are no peaks. Lower Smoothing or check the audio." :
+                    "No beats found with these settings (" + res.candidates + " peaks examined: " +
+                    res.rejectedByThreshold + " below Threshold, " + res.rejectedBySensitivity +
+                    " too small for Sensitivity). Try a higher Sensitivity or a lower Threshold.", "warn");
+                return;
+            }
+            setStatus("Detected " + res.count + " beat" + (res.count === 1 ? "" : "s") +
+                (res.tempo ? " (about " + Math.round(res.tempo.bpm) + " BPM)" : "") +
+                ". Hover the beat summary for the list. Markers arrive in the next development stage.", "ok");
+        }
+
+        /** Any detection setting change makes previous results stale. */
+        function onDetectionSettingChanged() {
+            if (state.beats) {
+                clearBeats();
+                setStatus("Detection settings changed. Click Detect Beats again.", "info");
             }
         }
 
@@ -563,6 +648,12 @@
         c.useSelectedBtn.onClick = guard("Use Selected", useSelected);
         c.howToBtn.onClick = guard("How to", showHowTo);
         c.readBtn.onClick = guard("Read Amplitude", readAmplitude);
+        c.detectBtn.onClick = guard("Detect Beats", detectBeats);
+        for (var pk in c.params) {
+            if (c.params.hasOwnProperty(pk)) {
+                c.params[pk].onChange = guard("detection settings", onDetectionSettingChanged);
+            }
+        }
         c.aboutBtn.onClick = guard("About", showAbout);
         c.layerList.onChange = guard("layer list", function () {
             var desc = selectedDescriptor();
@@ -586,6 +677,7 @@
                 refresh: function () { refresh(false); },
                 useSelected: useSelected,
                 readAmplitude: readAmplitude,
+                detectBeats: detectBeats,
                 showHowTo: showHowTo,
                 showAbout: showAbout,
                 setStatus: setStatus

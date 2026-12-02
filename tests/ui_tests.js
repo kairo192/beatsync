@@ -63,12 +63,11 @@ describe("ui: panel construction", () => {
 
     test("features from later stages are visibly disabled, with a reason", () => {
         const { c } = setup();
-        [c.detectBtn, c.createMarkersBtn, c.clearMarkersBtn, c.generateBtn].forEach((b) => {
+        [c.createMarkersBtn, c.clearMarkersBtn, c.generateBtn].forEach((b) => {
             assert.strictEqual(b.enabled, false, b.text);
             assert.ok(/Not available yet/.test(b.helpTip), b.text);
         });
-        const rows = Object.keys(c.params).map((k) => c.params[k]).concat([c.intensity]);
-        rows.forEach((p) => {
+        [c.intensity].forEach((p) => {
             assert.strictEqual(p.slider.enabled, false, p.param.key);
             assert.strictEqual(p.field.enabled, false, p.param.key);
             assert.ok(/Not available yet/.test(p.slider.helpTip), p.param.key);
@@ -137,7 +136,7 @@ describe("ui: composition and layer discovery", () => {
     test("About shows version and that no AE version is verified yet", () => {
         const { c, env } = setup();
         c.aboutBtn.onClick();
-        assert.ok(/0\.1\.0/.test(env.alerts[0].message));
+        assert.ok(/0\.2\.0/.test(env.alerts[0].message));
         assert.ok(/Verified After Effects versions: none yet/.test(env.alerts[0].message));
     });
 });
@@ -327,6 +326,119 @@ describe("ui: Read Amplitude", () => {
         env.global.BeatSync.audioReader.listAmplitudeLayers = () => { throw new Error("boom"); };
         c.refreshBtn.onClick();
         assert.ok(/Unexpected error in Refresh: boom/.test(c.status.text), c.status.text);
+    });
+});
+
+describe("ui: Detect Beats", () => {
+    function readyPanel() {
+        const r = setup((comp, ae) => { comp.addLayer(ae.amplitudeLayer(keys())); });
+        r.c.readBtn.onClick();
+        assert.ok(r.ctl.state.amplitude && r.ctl.state.amplitude.ok);
+        return r;
+    }
+
+    test("detection controls are enabled", () => {
+        const { c } = setup();
+        assert.strictEqual(c.detectBtn.enabled, true);
+        Object.keys(c.params).forEach((k) => {
+            assert.strictEqual(c.params[k].slider.enabled, true, k);
+            assert.strictEqual(c.params[k].field.enabled, true, k);
+        });
+    });
+
+    test("parameter ranges and defaults come from the detector", () => {
+        const { c, BS } = setup();
+        Object.keys(c.params).forEach((k) => {
+            const p = BS.beatDetector.PARAMS[k];
+            assert.strictEqual(c.params[k].slider.minvalue, p.min, k);
+            assert.strictEqual(c.params[k].slider.maxvalue, p.max, k);
+            assert.strictEqual(c.params[k].value, p.def, k);
+        });
+    });
+
+    test("without amplitude data it asks to read it first", () => {
+        const { c, ctl } = setup((comp, ae) => { comp.addLayer(ae.amplitudeLayer(keys())); });
+        c.detectBtn.onClick();
+        assert.strictEqual(ctl.state.beats, null);
+        assert.ok(/Read the amplitude data first/.test(c.status.text), c.status.text);
+        assert.strictEqual(statusColor(c), RED);
+    });
+
+    test("detects the sample beats and shows a summary and beat list", () => {
+        const { c, ctl } = readyPanel();
+        c.detectBtn.onClick();
+        assert.ok(ctl.state.beats && ctl.state.beats.ok);
+        assert.strictEqual(ctl.state.beats.count, SAMPLE.expectedBeats.length);
+        assert.ok(/^22 beats \| first .* \| ~120 BPM$/.test(c.beatInfo.text), c.beatInfo.text);
+        assert.ok(/Detected 22 beats \(about 120 BPM\)/.test(c.status.text), c.status.text);
+        assert.strictEqual(statusColor(c), GREEN);
+        const lines = c.beatInfo.helpTip.split("\n");
+        assert.strictEqual(lines[0], "Beat times (strength):");
+        assert.strictEqual(lines.length, 23);
+    });
+
+    test("uses the panel's current settings", () => {
+        const { c, ctl } = readyPanel();
+        c.params.minSpacing.field.text = "600";
+        c.params.minSpacing.field.onChange();
+        c.detectBtn.onClick();
+        assert.strictEqual(ctl.state.beats.options.minSpacing, 600);
+        assert.strictEqual(ctl.state.beats.count, 11);
+    });
+
+    test("changing a setting marks previous results as stale", () => {
+        const { c, ctl } = readyPanel();
+        c.detectBtn.onClick();
+        c.params.sensitivity.slider.value = 80;
+        c.params.sensitivity.slider.onChange();
+        assert.strictEqual(ctl.state.beats, null);
+        assert.ok(/Click Detect Beats again/.test(c.status.text));
+        assert.strictEqual(c.beatInfo.text, "No beats detected yet.");
+    });
+
+    test("flat amplitude: warning says there are no peaks", () => {
+        const { c, ctl } = readyPanel();
+        ctl.state.amplitude.values = ctl.state.amplitude.values.map(() => 3);
+        c.detectBtn.onClick();
+        assert.strictEqual(ctl.state.beats.count, 0);
+        assert.ok(/flat/.test(c.status.text), c.status.text);
+        assert.strictEqual(statusColor(c), AMBER);
+    });
+
+    test("too strict settings: warning lists the rejection reasons", () => {
+        const { c, ctl } = readyPanel();
+        ctl.state.amplitude.values = ctl.state.amplitude.values.map((v, i) => (i % 2 ? 1 : 1.05));
+        c.detectBtn.onClick();
+        assert.strictEqual(ctl.state.beats.count, 0);
+        assert.ok(/No beats found with these settings/.test(c.status.text), c.status.text);
+        assert.ok(/Try a higher Sensitivity/.test(c.status.text));
+    });
+
+    test("reading new amplitude data or switching layers clears beats", () => {
+        const { c, ctl } = setup((comp, ae) => {
+            comp.addLayer(ae.amplitudeLayer(keys()));
+            comp.addLayer(ae.amplitudeLayer(keys(), { layerName: "Audio Amplitude 2" }));
+        });
+        c.readBtn.onClick();
+        c.detectBtn.onClick();
+        assert.ok(ctl.state.beats);
+        c.layerList.selection = 1;
+        assert.strictEqual(ctl.state.beats, null);
+        assert.strictEqual(c.beatInfo.text, "No beats detected yet.");
+    });
+
+    test("switching the active comp refreshes and does not detect on stale data", () => {
+        const { c, ctl, env, ae } = readyPanel();
+        env.app.project.activeItem = env.app.project.addItem(new ae.CompItem({ name: "Other" }));
+        c.detectBtn.onClick();
+        assert.strictEqual(ctl.state.beats, null);
+        assert.ok(/active composition is now "Other"/.test(c.status.text));
+    });
+
+    test("detection does not touch the project or open undo groups", () => {
+        const { c, env } = readyPanel();
+        c.detectBtn.onClick();
+        assert.strictEqual(env.app.undoGroups.length, 0);
     });
 });
 

@@ -1,7 +1,7 @@
 # BeatSync User Guide
 
-> Version 0.1.0 (development preview). This guide covers what works today
-> (choosing and reading amplitude data). Beat detection, markers and
+> Version 0.2.0 (development preview). This guide covers what works today:
+> choosing and reading amplitude data, and detecting beats. Markers and
 > animation are **not implemented yet**. Their controls are visible but
 > disabled.
 
@@ -9,13 +9,12 @@
 
 BeatSync does not open or decode audio files. After Effects can already
 measure the loudness of a soundtrack frame by frame with **Convert Audio to
-Keyframes**. BeatSync reads that data and, in later versions, finds the beats
-in it.
+Keyframes**. BeatSync reads that data and finds the beats in it.
 
 ```
 audio layer --(Convert Audio to Keyframes)--> "Audio Amplitude" layer
             --(BeatSync: Read Amplitude)-----> amplitude values per frame
-            --(BeatSync: Detect Beats)-------> beat times        [stage 3]
+            --(BeatSync: Detect Beats)-------> beat times
             --> markers / pulse animation                        [stages 4-5]
 ```
 
@@ -84,19 +83,46 @@ Reading never modifies your project.
 
 Hover over the status line to see every warning in full.
 
-## 4. Detection, markers and animation (coming next)
+## 4. Detect beats
 
-The following controls are already in the panel so you can see the planned
-layout. They are disabled until their stage is implemented and tested:
+Click **Detect Beats** after reading the amplitude. Detection works on the
+data already read and never modifies your project.
 
-- **Sensitivity, Threshold, Min spacing, Smoothing** and **Detect Beats** (stage 3)
+Not every keyframe is a beat: each keyframe is just one loudness sample per
+frame. BeatSync keeps only peaks that pass all of these tests:
+
+| Control | What it does | Default |
+|---------|--------------|---------|
+| **Threshold** (%) | Peaks quieter than this share of the track's loudness range are ignored. Raise it to drop quiet passages and background sounds. | 30 |
+| **Sensitivity** (%) | How small a sudden rise in loudness may be and still count. The rise must be large compared both to the track's loudness range and to the peak's own loudness, so steady loud music or noise doesn't produce beats. Raise it to catch softer hits (hi-hats, snares). | 50 |
+| **Min spacing** (ms) | Two beats are never closer than this. When peaks compete, the louder one is kept. 500 ms = at most 120 beats per minute. | 250 |
+| **Smoothing** (frames) | Averages each value with its neighbours before searching, which ignores frame-to-frame jitter. Beat times still come from the real loudest frame. High values merge beats that are close together. | 1 |
+
+Afterwards the panel shows the number of beats, the first and last beat,
+and an approximate tempo. The tempo comes from the typical gap between
+beats; with syncopated music it can read double or half the real tempo.
+Hover over the beat summary to see the list of beat times.
+
+Changing any setting clears the previous result. Click **Detect Beats**
+again to apply it. Your settings are remembered between sessions.
+
+### Tips
+
+- **Too many beats:** raise Threshold, lower Sensitivity, or raise Min spacing.
+- **Missing beats:** lower Threshold or raise Sensitivity. Check that Min
+  spacing isn't longer than the gap between beats.
+- **Only the kick drum is wanted:** keep Sensitivity moderate and use a Min
+  spacing slightly below the beat interval (e.g. 400 ms at 120 BPM).
+
+## 5. Markers and animation (coming next)
+
+These controls are visible but disabled until their stage is implemented
+and tested:
+
 - **Create Markers** and **Clear Generated** (stage 4). Generated markers
   will be tagged so that clearing them never touches your own markers.
 - **Scale / Opacity / Position**, **Intensity** and **Generate Animation**
   (stage 5)
-
-Their default values are shown for reference only. Once enabled, the values
-you set will be remembered between sessions.
 
 ## About box
 

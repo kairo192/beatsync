@@ -60,10 +60,18 @@ track, and a second composition with no audio.
 - [ ] **Performance:** a 3-4 minute track at 30 fps (~6,000-7,000 keys) reads in an acceptable time (record seconds). The progress percentage updates.
 - [ ] Undo history: Read Amplitude adds no undo steps (it doesn't modify the project).
 
-### Stage 3 (when detection controls are enabled)
+### Stage 3: beat detection
 
 - [ ] Changing slider/field values, closing and reopening the panel (and restarting AE) restores them.
 - [ ] Typing `abc` in a field reverts it; typing `99999` clamps it.
+- [ ] Detect Beats before Read Amplitude: red "Read the amplitude data first".
+- [ ] **Accuracy by ear:** on a track with a clear kick drum, detect with defaults, hover the beat summary, and compare the listed times with the Timeline (scrub with audio, or preview around a few listed times). Note hits that are missed or extra.
+- [ ] Repeat on 3-4 contrasting tracks (e.g. electronic 4/4, rock with live drums, acoustic/vocal, quiet intro then loud chorus). Record counts and the settings needed for a good result.
+- [ ] The tempo shown matches the known BPM (or exactly half/double).
+- [ ] Changing any setting clears the result with "Click Detect Beats again".
+- [ ] A 3-4 minute track at 30 fps detects in under ~2 seconds (record time).
+- [ ] Undo history: Detect Beats adds no undo steps.
+- [ ] Optional: export real amplitude data for test fixtures (planned dev tool) so detection can be regression-tested on real music.
 
 ### Results
 

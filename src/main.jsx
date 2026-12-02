@@ -25,6 +25,7 @@
     BeatSync.MODULES = [
         "utils.jsx",
         "audio_reader.jsx",
+        "beat_detector.jsx",
         "ui.jsx"
     ];
 

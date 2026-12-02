@@ -18,6 +18,7 @@ const es3ok = es3.run();
 console.log("\n== Tests (mock After Effects) ==");
 require("./utils_tests");
 require("./audio_reader_tests");
+require("./beat_detector_tests");
 require("./ui_tests");
 const testsOk = harness.run();
 
