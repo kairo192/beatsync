@@ -80,6 +80,20 @@ describe("audio_reader: finding the Both Channels slider", () => {
         assert.ok(/no keyframes/.test(r.read(comp, rig).error));
     });
 
+    test("a keyframed Both Channels wins over an earlier unkeyed one", () => {
+        const { r, comp, ae } = setup();
+        const layer = comp.addLayer(new ae.Layer({ name: "Audio Amplitude", effects: [
+            ae.sliderEffect("Both Channels", []), ae.sliderEffect("Both Channels", sampleKeys())
+        ] }));
+        assert.ok(r.isAmplitudeLayer(layer));
+        const found = r.findBothChannels(layer, true);
+        assert.ok(found.ok);
+        assert.strictEqual(found.slider.index, 2);
+        const data = r.read(comp, layer);
+        assert.ok(data.ok, data.error);
+        assert.strictEqual(data.count, SAMPLE.keyframes.length);
+    });
+
     test("sliders without any keyframes point to Convert Audio to Keyframes, not renaming", () => {
         const { r, comp, ae } = setup();
         const layer = comp.addLayer(new ae.Layer({ name: "Null 1", effects: [ae.sliderEffect("Slider Control", [])] }));

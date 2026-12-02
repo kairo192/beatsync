@@ -142,6 +142,22 @@ describe("utils: After Effects helpers", () => {
         assert.strictEqual(u.resolveLayer(comp, desc), null);
     });
 
+    test("without Layer.id, the name fallback refuses ambiguous duplicate names", () => {
+        const { env, u } = setup();
+        const comp = new env.ae.CompItem({});
+        const a = comp.addLayer(new env.ae.Layer({ name: "Audio Amplitude" }));
+        const solid = comp.addLayer(new env.ae.Layer({ name: "Solid" }));
+        const b = comp.addLayer(new env.ae.Layer({ name: "Audio Amplitude" }));
+        [a, solid, b].forEach((l) => { l.__target.id = undefined; });
+        const desc = u.describeLayer(b);           // index 3, no id
+        comp.moveLayer(solid, 3);                  // b is now index 2, index 3 is Solid
+        assert.strictEqual(u.resolveLayer(comp, desc), null);
+        // Unchanged positions still resolve, and unique names still use the fallback.
+        assert.strictEqual(u.resolveLayer(comp, u.describeLayer(b)), b);
+        const sDesc = { index: 1, name: "Solid", id: null };
+        assert.strictEqual(u.resolveLayer(comp, sDesc), solid);
+    });
+
     test("formatDuration ignores the comp's start timecode", () => {
         const { env, u } = setup();
         const comp = new env.ae.CompItem({ frameRate: 25, displayStartTime: 3600 });

@@ -202,6 +202,12 @@
      * deleted and null is returned. Falling back to the name there could
      * silently pick a different layer with the same name (e.g. a second
      * "Audio Amplitude" layer).
+     *
+     * Without Layer.id (older AE), the name-only fallback is used only when
+     * the name is unique in the comp; with duplicates it would return an
+     * arbitrary layer. Known limitation: if two layers with the same name
+     * swap positions between Refresh and an action, the saved index cannot
+     * tell them apart. Refresh re-lists the layers by their current index.
      */
     utils.resolveLayer = function (comp, desc) {
         if (!utils.isValidRef(comp) || !desc) { return null; }
@@ -220,10 +226,15 @@
                 layer = comp.layer(desc.index);
                 if (layer.name === desc.name) { return layer; }
             }
+            var match = null;
             for (i = 1; i <= comp.numLayers; i++) {
                 layer = comp.layer(i);
-                if (layer.name === desc.name) { return layer; }
+                if (layer.name === desc.name) {
+                    if (match) { return null; } // ambiguous: several layers share the name
+                    match = layer;
+                }
             }
+            return match;
         } catch (e) { /* treated as "not found" */ }
         return null;
     };

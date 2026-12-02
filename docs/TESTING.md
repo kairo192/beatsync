@@ -31,6 +31,7 @@ track, and a second composition with no audio.
 - [ ] Text is readable in the dark UI. Status colours (green/amber/red) are visible. Check the default theme and the brightness setting if changed.
 - [ ] Undocked (floating) panel works too.
 - [ ] **File > Scripts > Run Script File** on the repository's `BeatSync.jsx` opens a floating palette.
+- [ ] **File > Scripts > Install ScriptUI Panel...** with `BeatSync.jsx`: record which folder it copies to (application or per-user). The "could not find its program files" alert shows that path. Following INSTALLATION.md's note then makes the panel open. Update INSTALLATION.md with the confirmed folder.
 - [ ] With no project item open: the panel shows "No composition" and an amber message. No error dialogs.
 - [ ] **?** shows version, AE version and OS.
 - [ ] Disabled controls (detection sliders, Detect, Markers, animation checkboxes, Intensity, Generate) can't be used and their tooltips say why.

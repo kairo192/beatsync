@@ -38,10 +38,13 @@ ScriptUI Panels/
 Shortcut: copy the whole repository folder into `ScriptUI Panels`, name it
 `BeatSync`, then copy `BeatSync/BeatSync.jsx` up one level.
 
-Note: **File > Scripts > Install ScriptUI Panel...** only copies one file,
-the launcher. If you use it, you still have to copy the `BeatSync/src`
-folder by hand. Otherwise BeatSync reports that it can't find its program
-files.
+Note: **File > Scripts > Install ScriptUI Panel...** copies only the
+launcher, and recent After Effects versions may put it in a per-user
+scripts folder instead of the application folder from step 1. Prefer the
+manual layout above. If you used the menu command, open **Window >
+BeatSync.jsx**: the "could not find its program files" alert shows the full
+path of the installed launcher. Create a `BeatSync` folder next to that file
+and copy `src/` into it.
 
 ## 3. Open the panel
 
@@ -61,6 +64,10 @@ window instead of a docked panel.
 ## Uninstalling
 
 Delete `BeatSync.jsx` and the `BeatSync` folder from `ScriptUI Panels`.
+If you installed with **Install ScriptUI Panel...**, also delete the
+launcher and the `BeatSync` folder from the folder that command used (the
+one where you placed `BeatSync/src` during installation). Otherwise the
+panel stays in the Window menu.
 Saved panel settings live in After Effects' preferences under the section
 `BeatSync` and are harmless if left behind.
 

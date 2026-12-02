@@ -29,6 +29,6 @@ Stages 1 and 2. Not yet run in Adobe After Effects.
 - `src/utils.jsx`: ES3 helpers, active-comp lookup, layer descriptors that
   survive reordering, invalid-reference detection, undo-group wrapper,
   preferences.
-- Test tooling: ES3 compatibility check, mocked AE DOM + ScriptUI, 85
+- Test tooling: ES3 compatibility check, mocked AE DOM + ScriptUI, 87
   automated tests, synthetic amplitude fixture with its generator.
 - Docs: README, installation, user guide, in-application test checklist.

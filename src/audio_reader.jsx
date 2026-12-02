@@ -117,14 +117,22 @@
             return { ok: false, error: "no-sliders" };
         }
 
-        // Auto-detection (allowSingle false) only lists sliders that hold
-        // data. An explicit choice accepts an unkeyed "Both Channels" so that
+        // A keyframed "Both Channels" always wins, even if an unkeyed one
+        // comes first in the stack (AE allows several instances of an effect).
+        // Auto-detection (allowSingle false) only accepts sliders with data;
+        // an explicit choice falls back to an unkeyed "Both Channels" so that
         // read() can report precisely that it has no keyframes.
+        var unkeyedByName = null;
         for (i = 0; i < sliders.length; i++) {
-            if (utils.trimString(sliders[i].name).toLowerCase() === reader.BOTH_CHANNELS_NAME &&
-                    (allowSingle || sliders[i].numKeys > 0)) {
-                return { ok: true, slider: sliders[i], method: "name", warnings: [] };
+            if (utils.trimString(sliders[i].name).toLowerCase() === reader.BOTH_CHANNELS_NAME) {
+                if (sliders[i].numKeys > 0) {
+                    return { ok: true, slider: sliders[i], method: "name", warnings: [] };
+                }
+                if (!unkeyedByName) { unkeyedByName = sliders[i]; }
             }
+        }
+        if (allowSingle && unkeyedByName) {
+            return { ok: true, slider: unkeyedByName, method: "name", warnings: [] };
         }
 
         var keyed = [];
