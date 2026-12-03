@@ -27,6 +27,7 @@
         "audio_reader.jsx",
         "beat_detector.jsx",
         "marker_manager.jsx",
+        "animation_engine.jsx",
         "ui.jsx"
     ];
 

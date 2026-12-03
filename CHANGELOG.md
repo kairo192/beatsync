@@ -4,6 +4,34 @@ All notable changes to BeatSync are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.4.0] - Unreleased (development preview)
+
+Stage 5. Not yet run in Adobe After Effects.
+
+### Added
+- `src/animation_engine.jsx`: beat pulses on Scale (all components),
+  Opacity (rests lower, flashes up on each beat) and Position (Y lift; uses
+  Y Position when dimensions are separated). Pulse size follows Intensity
+  and each beat's loudness. Pulses are a 1-frame attack and a release of
+  up to 6 frames, always ending before the next beat.
+- Two phases: `plan()` reads and computes everything without writing;
+  `apply()` writes with `setValuesAtTimes`, one call per property.
+- Existing animation is kept: resting values come from the property's own
+  animation at each key time. Existing keyframes are never changed: a beat
+  whose pulse would touch one is skipped. The panel asks before adding
+  keys to properties that already have keyframes.
+- Skips locked, audio-only and transform-less layers, and the Audio
+  Amplitude layer, with reasons. Keys stay inside the comp and the layer's
+  in/out points. New Position keys get straight motion paths.
+- Panel: Scale / Opacity / Position, Intensity and Generate Animation are
+  enabled. One undo step per click.
+- `tests/animation_engine_tests.js` and panel tests (34 new tests, 184
+  total).
+
+### Changed
+- Properties without keyframes are read once instead of once per key
+  (fewer calls into After Effects on long tracks).
+
 ## [0.3.0] - Unreleased (development preview)
 
 Stage 4. Not yet run in Adobe After Effects.

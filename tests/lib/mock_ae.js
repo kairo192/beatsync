@@ -33,6 +33,14 @@ class Property {
         this.expression = opts.expression || "";
         this.expressionEnabled = !!opts.expressionEnabled;
         this.keyTimeCalls = 0;
+        this.dimensionsSeparated = !!opts.dimensionsSeparated;
+        this.canVaryOverTime = opts.canVaryOverTime !== false;
+        this.spatialTangents = {}; // key time -> {in, out}
+    }
+    setSpatialTangentsAtKey(i, inT, outT) {
+        this.checkIndex(i);
+        if (this.failTangents) { throw new Error("After Effects error: tangents failed (mock)"); }
+        this.spatialTangents[this.keys[i - 1].time] = { in: inT.slice(), out: outT.slice() };
     }
     get numKeys() { return this.keys.length; }
     checkIndex(i) {
@@ -49,6 +57,7 @@ class Property {
      * simulates an AE version that drops marker parameters.
      */
     setValueAtTime(t, v) {
+        if (this.dimensionsSeparated) { throw new Error("After Effects error: dimensions are separated"); }
         if (this.failWrites) { throw new Error("After Effects error: write failed (mock)"); }
         if (typeof t !== "number" || !isFinite(t)) { throw new Error("After Effects error: invalid time"); }
         this.writeCalls = (this.writeCalls || 0) + 1;
@@ -158,6 +167,32 @@ class PropertyGroup {
     }
 }
 
+/**
+ * Transform group like AE's. o: {scale, opacity, position, separated,
+ * keys: {scale: [...], opacity: [...], position: [...]}, expressions: {...}}
+ */
+function transformGroup(o) {
+    const opts = o || {};
+    const keys = opts.keys || {};
+    const exprs = opts.expressions || {};
+    const pos = opts.position || [960, 540, 0];
+    const make = (name, matchName, value, extra) => new Property(Object.assign({
+        name, matchName, value, keys: keys[name.toLowerCase()] || [],
+        expression: exprs[name.toLowerCase()] || "", expressionEnabled: !!exprs[name.toLowerCase()]
+    }, extra || {}));
+    const children = [
+        make("Anchor Point", "ADBE Anchor Point", [0, 0, 0]),
+        make("Position", "ADBE Position", pos, { dimensionsSeparated: !!opts.separated }),
+        make("X Position", "ADBE Position_0", pos[0]),
+        make("Y Position", "ADBE Position_1", pos[1], { keys: keys.yposition || [] }),
+        make("Scale", "ADBE Scale", opts.scale || [100, 100, 100]),
+        make("Rotation", "ADBE Rotate Z", 0),
+        make("Opacity", "ADBE Opacity", opts.opacity !== undefined ? opts.opacity : 100)
+    ];
+    if (opts.noScale) { children.splice(4, 1); }
+    return new PropertyGroup("Transform", "ADBE Transform Group", children);
+}
+
 function sliderEffect(name, keys, extra) {
     const prop = new Property(Object.assign({ name: "Slider", keys: keys }, extra || {}));
     return new PropertyGroup(name, "ADBE Slider Control", [prop]);
@@ -172,13 +207,23 @@ class Layer {
         this.index = 0; // set by the comp
         this.noEffects = !!opts.noEffects; // cameras/lights have no Effects group
         this.effects = new PropertyGroup("Effects", "ADBE Effect Parade", opts.effects || []);
+        this.locked = !!opts.locked;
+        this.inPoint = opts.inPoint !== undefined ? opts.inPoint : 0;
+        this.outPoint = opts.outPoint !== undefined ? opts.outPoint : 1000;
+        if (opts.hasVideo !== undefined) { this.hasVideo = opts.hasVideo; }
+        this.transform = opts.noTransform ? null : transformGroup(opts.transform);
     }
     property(ref) {
         if (ref === "ADBE Effect Parade" || ref === "Effects") {
             return this.noEffects ? null : this.effects;
         }
+        if (ref === "ADBE Transform Group" || ref === "Transform") {
+            return this.transform;
+        }
         return null;
     }
+    /** Test helper: a transform property by match name. */
+    tp(matchName) { return this.transform.property(matchName); }
 }
 
 class CompItem {
@@ -296,6 +341,7 @@ module.exports = {
     FootageItem,
     createApp,
     sliderEffect,
+    transformGroup,
     amplitudeLayer,
     framesToKeys,
     invalidatable

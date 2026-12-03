@@ -1,9 +1,7 @@
 # BeatSync User Guide
 
-> Version 0.3.0 (development preview). This guide covers what works today:
-> choosing and reading amplitude data, detecting beats and creating beat
-> markers. Animation is **not implemented yet**. Its controls are visible
-> but disabled.
+> Version 0.4.0 (development preview). BeatSync has not yet been tested
+> inside After Effects. See the README for the current status.
 
 ## How BeatSync works
 
@@ -16,7 +14,7 @@ audio layer --(Convert Audio to Keyframes)--> "Audio Amplitude" layer
             --(BeatSync: Read Amplitude)-----> amplitude values per frame
             --(BeatSync: Detect Beats)-------> beat times
             --(BeatSync: Create Markers)------> composition markers
-            --> pulse animation                                  [stage 5]
+            --(BeatSync: Generate Animation)--> pulse keyframes on your layers
 ```
 
 ## 1. Create amplitude keyframes
@@ -148,10 +146,57 @@ Composition markers can be created by scripts in After Effects CC 2017 and
 later, according to Adobe's documentation. In older versions BeatSync says
 so and changes nothing.
 
-## 6. Animation (coming next)
+## 6. Animate layers to the beat
 
-**Scale / Opacity / Position**, **Intensity** and **Generate Animation**
-are visible but disabled until stage 5 is implemented and tested.
+1. Detect beats (sections 3-4).
+2. Select the layers to animate in the Timeline. Several layers at once are
+   fine.
+3. Tick **Scale**, **Opacity** and/or **Position**, set **Intensity**, and
+   click **Generate Animation**.
+
+Each beat becomes a short pulse: the property jumps on the beat frame
+(1-frame attack) and returns within up to 6 frames, always before the next
+beat. Louder beats pulse more.
+
+| Property | Pulse | At Intensity 100% |
+|----------|-------|-------------------|
+| Scale | Grows on the beat (all axes) | +30% |
+| Opacity | Rests dimmer between beats and flashes back to the layer's opacity on each beat | rests at 40% of the layer's opacity |
+| Position | Jumps up on the beat | 5% of the composition height |
+
+At the default 50%, the values are half of these. Quiet beats still get at
+least 40% of the pulse.
+
+### What happens to existing animation
+
+- **Existing keyframes are never changed or replaced.** If a beat's pulse
+  would touch an existing keyframe, that beat is skipped on that property.
+  The status line counts the skipped beats.
+- Pulses are added on top of the layer's current motion. A layer that is
+  already scaling up keeps scaling up, with pulses on top.
+- If a property already has keyframes, BeatSync asks before adding pulses.
+  Adding keyframes between existing ones can change how the motion
+  between them looks (for example, custom easing between two of your
+  keyframes is split by the pulse keys).
+- An expression on the property can override the pulses. BeatSync warns
+  about it.
+- Position pulses get straight motion paths so the layer moves straight
+  up and down.
+
+### Layers that are skipped
+
+Locked layers, layers without video (audio only), layers without Transform
+properties and the Audio Amplitude layer are skipped. The status line says
+why. Pulses stay within the composition and between each layer's in and out
+points.
+
+### Changing the result
+
+The whole generation is one undo step. To try other settings, use **Edit >
+Undo** first, then generate again. Generating twice on the same layer adds
+nothing the second time, because every beat already has keyframes.
+BeatSync does not tag animation keyframes, so there is no "Clear
+animation" button. Use Undo, or delete the keyframes by hand.
 
 ## About box
 

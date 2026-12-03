@@ -61,20 +61,16 @@ describe("ui: panel construction", () => {
         assert.ok(/^v\d+\.\d+\.\d+$/.test(c.version.text));
     });
 
-    test("features from later stages are visibly disabled, with a reason", () => {
+    test("every control is enabled and has a tooltip", () => {
         const { c } = setup();
-        [c.generateBtn].forEach((b) => {
-            assert.strictEqual(b.enabled, false, b.text);
-            assert.ok(/Not available yet/.test(b.helpTip), b.text);
+        [c.createMarkersBtn, c.clearMarkersBtn, c.generateBtn, c.detectBtn, c.readBtn].forEach((b) => {
+            assert.strictEqual(b.enabled, true, b.text);
+            assert.ok(b.helpTip && !/Not available yet/.test(b.helpTip), b.text);
         });
-        [c.intensity].forEach((p) => {
-            assert.strictEqual(p.slider.enabled, false, p.param.key);
-            assert.strictEqual(p.field.enabled, false, p.param.key);
-            assert.ok(/Not available yet/.test(p.slider.helpTip), p.param.key);
-        });
+        assert.strictEqual(c.intensity.slider.enabled, true);
         Object.keys(c.targets).forEach((k) => {
-            assert.strictEqual(c.targets[k].enabled, false, k);
-            assert.ok(/Not available yet/.test(c.targets[k].helpTip), k);
+            assert.strictEqual(c.targets[k].enabled, true, k);
+            assert.ok(/on every beat/.test(c.targets[k].helpTip), k);
         });
     });
 });
@@ -566,6 +562,142 @@ describe("ui: markers", () => {
         c.createMarkersBtn.onClick();
         assert.strictEqual(env.app.undoDepth, 0);
         assert.ok(/boom/.test(c.status.text), c.status.text);
+        assert.strictEqual(statusColor(c), RED);
+    });
+});
+
+describe("ui: Generate Animation", () => {
+    /** Panel with beats detected and a "Logo" layer (selected unless told otherwise). */
+    function animPanel(logoOpts) {
+        const r = setup((comp, ae) => {
+            comp.addLayer(ae.amplitudeLayer(keys()));
+            comp.addLayer(new ae.Layer(Object.assign({ name: "Logo", selected: true }, logoOpts || {})));
+        });
+        r.c.readBtn.onClick();
+        r.c.detectBtn.onClick();
+        r.env.app.undoGroups.length = 0;
+        r.logo = r.comp.layer(2);
+        r.amp = r.comp.layer(1);
+        return r;
+    }
+
+    test("before detection: asks to detect beats first", () => {
+        const { c, env } = setup((comp, ae) => { comp.addLayer(new ae.Layer({ name: "Logo", selected: true })); });
+        c.generateBtn.onClick();
+        assert.ok(/Detect beats first.*Generate Animation/.test(c.status.text), c.status.text);
+        assert.strictEqual(env.app.undoGroups.length, 0);
+    });
+
+    test("nothing selected, or only the amplitude layer", () => {
+        const r = animPanel({ selected: false });
+        r.c.generateBtn.onClick();
+        assert.ok(/Select the layers to animate/.test(r.c.status.text), r.c.status.text);
+        r.amp.selected = true;
+        r.c.generateBtn.onClick();
+        assert.ok(/Only the Audio Amplitude layer is selected/.test(r.c.status.text), r.c.status.text);
+        assert.strictEqual(statusColor(r.c), RED);
+        assert.strictEqual(r.env.app.undoGroups.length, 0);
+    });
+
+    test("pulses the selected layer on every beat in one undo group", () => {
+        const { c, env, logo } = animPanel();
+        c.generateBtn.onClick();
+        const scale = logo.tp("ADBE Scale");
+        const peaks = scale.keys.filter((k) => k.value[0] > 100.0001).map((k) => k.time);
+        assert.strictEqual(peaks.length, SAMPLE.expectedBeats.length);
+        peaks.forEach((t, i) => assert.ok(Math.abs(t - SAMPLE.expectedBeats[i]) < 1e-9));
+        assert.deepStrictEqual(env.app.undoGroups, ["BeatSync: Generate Beat Animation"]);
+        assert.strictEqual(env.app.undoDepth, 0);
+        assert.ok(/Added 22 pulses \(66 keyframes\) to 1 layer: Scale\./.test(c.status.text), c.status.text);
+        assert.strictEqual(statusColor(c), GREEN);
+        assert.strictEqual(env.confirms.length, 0, "no keyframes existed, so no question");
+    });
+
+    test("uses the checked targets and the intensity setting", () => {
+        const { c, logo } = animPanel();
+        c.targets.animScale.value = false;
+        c.targets.animOpacity.value = true;
+        c.targets.animPosition.value = true;
+        c.intensity.set(100);
+        c.generateBtn.onClick();
+        assert.strictEqual(logo.tp("ADBE Scale").numKeys, 0);
+        assert.ok(logo.tp("ADBE Opacity").numKeys > 0);
+        const ys = logo.tp("ADBE Position").keys.map((k) => k.value[1]);
+        assert.ok(Math.abs(Math.min.apply(null, ys) - (540 - 54)) < 1e-9, "full lift at intensity 100");
+        assert.ok(/to 1 layer: Opacity, Position/.test(c.status.text), c.status.text);
+    });
+
+    test("the amplitude layer is left out of a mixed selection", () => {
+        const { c, amp, logo } = animPanel();
+        amp.selected = true;
+        c.generateBtn.onClick();
+        assert.strictEqual(amp.tp("ADBE Scale").numKeys, 0);
+        assert.ok(logo.tp("ADBE Scale").numKeys > 0);
+        assert.ok(/Audio Amplitude layer was left out/.test(c.status.helpTip), c.status.helpTip);
+    });
+
+    test("no target or zero intensity: clear error, no undo group", () => {
+        const { c, env } = animPanel();
+        c.targets.animScale.value = false;
+        c.generateBtn.onClick();
+        assert.ok(/Choose at least one/.test(c.status.text), c.status.text);
+        c.targets.animScale.value = true;
+        c.intensity.set(0);
+        c.generateBtn.onClick();
+        assert.ok(/Intensity is 0/.test(c.status.text), c.status.text);
+        assert.strictEqual(env.app.undoGroups.length, 0);
+    });
+
+    test("existing keyframes: asks first; No changes nothing", () => {
+        const existing = [{ time: 0, value: [100, 100, 100] }, { time: 11, value: [150, 150, 150] }];
+        const { c, env, logo } = animPanel({ transform: { keys: { scale: existing } } });
+        env.confirmAnswers.push(false);
+        c.generateBtn.onClick();
+        assert.strictEqual(env.confirms.length, 1);
+        assert.ok(/1 property you chose to animate already has keyframes/.test(env.confirms[0].message));
+        assert.ok(/will not change or replace them/.test(env.confirms[0].message));
+        assert.strictEqual(logo.tp("ADBE Scale").numKeys, 2);
+        assert.ok(/Cancelled\. Nothing was changed/.test(c.status.text));
+        assert.strictEqual(env.app.undoGroups.length, 0);
+    });
+
+    test("existing keyframes: Yes adds pulses and keeps the originals", () => {
+        const existing = [{ time: 0, value: [100, 100, 100] }, { time: 11, value: [150, 150, 150] }];
+        const { c, env, logo } = animPanel({ transform: { keys: { scale: existing } } });
+        env.confirmAnswers.push(true);
+        c.generateBtn.onClick();
+        const k = logo.tp("ADBE Scale").keys;
+        assert.deepStrictEqual(Array.from(k[0].value), [100, 100, 100]);
+        assert.deepStrictEqual(Array.from(k[k.length - 1].value), [150, 150, 150]);
+        assert.ok(k.length > 2);
+        assert.strictEqual(env.app.undoGroups.length, 1);
+    });
+
+    test("second run adds nothing, without a question or an undo step", () => {
+        const { c, env } = animPanel();
+        c.generateBtn.onClick();
+        env.app.undoGroups.length = 0;
+        c.generateBtn.onClick();
+        assert.ok(/No keyframes were added/.test(c.status.text), c.status.text);
+        assert.ok(/already has keyframes on every beat/.test(c.status.text), c.status.text);
+        assert.strictEqual(env.confirms.length, 0);
+        assert.strictEqual(env.app.undoGroups.length, 0);
+        assert.strictEqual(statusColor(c), AMBER);
+    });
+
+    test("a locked layer is explained", () => {
+        const { c, logo } = animPanel({ locked: true });
+        c.generateBtn.onClick();
+        assert.ok(/"Logo" was skipped: it is locked/.test(c.status.text), c.status.text);
+        assert.strictEqual(logo.tp("ADBE Scale").numKeys, 0);
+    });
+
+    test("an exception while writing still closes the undo group", () => {
+        const { c, env, logo } = animPanel();
+        logo.tp("ADBE Scale").setValuesAtTimes = () => { throw new Error("kaboom"); };
+        c.generateBtn.onClick();
+        assert.strictEqual(env.app.undoDepth, 0);
+        assert.ok(/kaboom/.test(c.status.text), c.status.text);
         assert.strictEqual(statusColor(c), RED);
     });
 });

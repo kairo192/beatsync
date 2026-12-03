@@ -34,7 +34,7 @@ track, and a second composition with no audio.
 - [ ] **File > Scripts > Install ScriptUI Panel...** with `BeatSync.jsx`: record which folder it copies to (application or per-user). The "could not find its program files" alert shows that path. Following INSTALLATION.md's note then makes the panel open. Update INSTALLATION.md with the confirmed folder.
 - [ ] With no project item open: the panel shows "No composition" and an amber message. No error dialogs.
 - [ ] **?** shows version, AE version and OS.
-- [ ] Disabled controls (animation checkboxes, Intensity, Generate) can't be used and their tooltips say why.
+- [ ] Every button, checkbox and slider shows a tooltip on hover.
 - [ ] Move `BeatSync/src` away: launcher shows the "could not find its program files" alert. Restore it.
 
 ### Stage 2: amplitude reading
@@ -89,6 +89,29 @@ track, and a second composition with no audio.
 - [ ] Performance: creating ~400 markers (3-4 minute track) takes acceptable time (record seconds).
 - [ ] Markers appear on the composition marker track, not on a layer.
 
+### Stage 5: animation
+
+Use a solid or text layer plus a 3D layer, a shape layer, and a layer with
+separated position dimensions.
+
+- [ ] Nothing selected / only the Audio Amplitude layer selected: red message, no undo step.
+- [ ] Scale only, Intensity 50: one pulse per beat (scrub to 3-4 beats: peak on the beat frame, back to 100% within 6 frames). The Graph Editor shows the shape.
+- [ ] Opacity: the layer rests dimmer between beats and flashes on beats. The value never exceeds the layer's original opacity.
+- [ ] Position: moves straight up and down (the motion path in the Comp panel is a straight vertical line, not curved loops). This confirms `setSpatialTangentsAtKey` works.
+- [ ] Separated dimensions: only Y Position gets keys.
+- [ ] 3D layer: scale Z pulses too; position X/Z unchanged.
+- [ ] Undo history shows one "BeatSync: Generate Beat Animation" step. One **Edit > Undo** removes every key from every layer.
+- [ ] Layer with existing Scale keyframes: the confirm dialog appears. **No** changes nothing and adds no undo step. **Yes** keeps every original keyframe (same times and values) and the original ramp continues under the pulses.
+- [ ] Put one of your own keyframes between two beats: that beat is skipped and counted; your keyframe is unchanged.
+- [ ] Generate twice: "No keyframes were added", no dialog, no undo step.
+- [ ] Locked layer selected: skipped with "is locked", no error dialog from After Effects.
+- [ ] Audio-only layer, camera and light selected: skipped or animated sensibly (cameras/lights have no Scale/Opacity), no error dialog.
+- [ ] Layer trimmed (in point 2 s, out point 5 s): keys only between 2 and 5 s.
+- [ ] Property with an expression (`wiggle(2,10)`): warning shown.
+- [ ] Intensity 0: red message. Intensity 100: Scale peaks at +30% on the loudest beats.
+- [ ] Performance: 4-minute track, 5 layers, all three properties: record the time. Also with one layer that already has keyframes (slower path).
+- [ ] Comp with Start Timecode 01:00:00:00 and a comp at 23.976 / 29.97 fps: peaks on the beat frames.
+
 ### Results
 
 | Date | Tester | AE version | OS | Stage | Result | Notes |
@@ -116,3 +139,13 @@ haven't been observed in the application yet:
 7. Marker parameters set with `MarkerValue.setParameters()` are kept on
    composition markers and saved with the project. The comment pattern is a
    fallback if not.
+8. `Property.valueAtTime(t, true)` returns the keyframed value without the
+   expression, and the static value when there are no keyframes.
+9. `Property.setValuesAtTimes()` adds keys in one call. With separated
+   dimensions, writing to Position fails and `ADBE Position_1` is Y.
+10. `setSpatialTangentsAtKey(i, [0,0(,0)], [0,0(,0)])` makes the motion path
+    straight. The array length matches the value's (2D layers may report
+    three values).
+11. `confirm(message, noAsDefault, title)` works from a docked panel.
+12. `Layer.hasVideo` is false for audio-only layers. Cameras and lights may
+    not have it, and they have no Scale or Opacity.

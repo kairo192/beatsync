@@ -16,9 +16,8 @@
  *     user has activated a different composition since the last refresh, the
  *     panel refreshes and asks the user to retry rather than acting on a comp
  *     they may not expect.
- *   - Unfinished features: controls for later development stages are shown
- *     but disabled, and say so in their tooltip. They do nothing until the
- *     matching module is implemented and wired in.
+ *   - Project changes (markers, animation) each run in one undo group, and
+ *     anything that could affect existing keyframes is confirmed first.
  *   - Source files must stay ASCII-only: ExtendScript's file decoding depends
  *     on platform settings, so non-ASCII characters can turn into garbage.
  */
@@ -28,6 +27,7 @@
     var reader = BeatSync.audioReader;
     var detector = BeatSync.beatDetector;
     var markers = BeatSync.markerManager;
+    var animation = BeatSync.animationEngine;
 
     var ui = BeatSync.ui = {};
 
@@ -53,7 +53,8 @@
     ];
 
     ui.INTENSITY_PARAM = { key: "intensity", label: "Intensity", min: 0, max: 100, def: 50, unit: "%",
-        tip: "Strength of the generated pulse animation." };
+        tip: "Strength of the pulses. At 100%: Scale +30%, Position up by 5% of the comp height, " +
+            "Opacity rests at 40% between beats. Louder beats pulse more." };
 
     ui.ANIMATION_TARGETS = [
         { key: "animScale", label: "Scale", def: true },
@@ -61,7 +62,6 @@
         { key: "animPosition", label: "Position", def: false }
     ];
 
-    var NOT_YET = "Not available yet: planned for development stage ";
     var NO_BEATS_TEXT = "No beats detected yet.";
     var MAX_BEATS_IN_TOOLTIP = 64;
 
@@ -285,19 +285,18 @@
             var tgt = ui.ANIMATION_TARGETS[i];
             var cb = targetRow.add("checkbox", undefined, tgt.label);
             cb.value = utils.getBoolPref(tgt.key, tgt.def);
-            cb.helpTip = "Animate " + tgt.label.toLowerCase() + " on the selected target layers.\n" +
-                NOT_YET + "5 (animation).";
-            cb.enabled = false;
+            cb.helpTip = "Pulse the " + tgt.label.toLowerCase() + " of the layers selected in the Timeline on every beat.";
             cb.onClick = (function (key, box) {
                 return function () { utils.setPref(key, box.value); };
             })(tgt.key, cb);
             c.targets[tgt.key] = cb;
         }
         c.intensity = addParamRow(animSec, ui.INTENSITY_PARAM);
-        c.intensity.setEnabled(false, NOT_YET + "5 (animation).");
-        c.generateBtn = addButton(animSec, "Generate Animation", NOT_YET + "5 (animation).", false);
-        var animNote = addInfoText(animSec, "Animation is not implemented yet (stage 5).", 1);
-        setTextColor(animNote, COLORS.dim);
+        c.generateBtn = addButton(animSec, "Generate Animation",
+            "Add pulse keyframes on every detected beat to the layers selected in the Timeline. " +
+            "Existing keyframes are never changed. One undo step.");
+        c.animHint = addInfoText(animSec, "Select the layers to animate in the Timeline first.", 1);
+        setTextColor(c.animHint, COLORS.dim);
 
         /* Status ---------------------------------------------------------- */
         c.status = addInfoText(win, "", 4);
@@ -611,13 +610,13 @@
         }
 
         /** Detection results for `comp`, or null (status already set). */
-        function beatsFor(comp) {
+        function beatsFor(comp, action) {
             if (!state.beats || !state.amplitude || state.amplitude.compId !== comp.id) {
-                setStatus("Detect beats first: Read Amplitude, then Detect Beats, then Create Markers.", "error");
+                setStatus("Detect beats first: Read Amplitude, then Detect Beats, then " + action + ".", "error");
                 return null;
             }
             if (state.beats.count === 0) {
-                setStatus("The last detection found no beats, so there is nothing to mark. Adjust the " +
+                setStatus("The last detection found no beats, so there is nothing to use. Adjust the " +
                     "detection settings and click Detect Beats.", "error");
                 return null;
             }
@@ -635,7 +634,7 @@
         function createMarkers() {
             var comp = ensureComp();
             if (!comp) { return; }
-            var res = beatsFor(comp);
+            var res = beatsFor(comp, "Create Markers");
             if (!res) { return; }
             if (!markers.isAvailable(comp)) {
                 setStatus(markers.UNAVAILABLE_MESSAGE, "error");
@@ -668,6 +667,109 @@
             }
             if (notes.length > 0) {
                 setStatus(msg + " Note: " + notes.join("; ") + ".", "warn");
+            } else {
+                setStatus(msg + " Edit > Undo removes them in one step.", "ok");
+            }
+        }
+
+        /** The Timeline selection minus the amplitude layer. */
+        function animationTargets(comp) {
+            var sel = [];
+            try { sel = comp.selectedLayers || []; } catch (e) { sel = []; }
+            var out = { layers: [], excludedAmplitude: false };
+            for (var k = 0; k < sel.length; k++) {
+                if (state.amplitude && sameLayer(utils.describeLayer(sel[k]), state.amplitude.layer)) {
+                    out.excludedAmplitude = true;
+                    continue;
+                }
+                out.layers.push(sel[k]);
+            }
+            return out;
+        }
+
+        function animationNotes(plan, out) {
+            var notes = [];
+            var k;
+            for (k = 0; k < plan.skippedLayers.length; k++) {
+                notes.push("\"" + plan.skippedLayers[k].name + "\" was skipped: it " + plan.skippedLayers[k].reason + ".");
+            }
+            if (plan.collisions > 0) {
+                notes.push(plural(plan.collisions, "pulse") + " skipped where keyframes already exist.");
+            }
+            if (plan.tooClose > 0) {
+                notes.push(plural(plan.tooClose, "beat") + " less than 2 frames after the previous one skipped.");
+            }
+            for (k = 0; k < plan.notes.length; k++) { notes.push(plan.notes[k]); }
+            if (out) {
+                for (k = 0; k < out.warnings.length; k++) { notes.push(out.warnings[k]); }
+            }
+            return notes;
+        }
+
+        /**
+         * Adds pulse keyframes to the selected layers. Plans first (reads
+         * only), asks before touching properties that already have
+         * keyframes, then writes everything in one undo group.
+         */
+        function generateAnimation() {
+            var comp = ensureComp();
+            if (!comp) { return; }
+            var res = beatsFor(comp, "Generate Animation");
+            if (!res) { return; }
+            var targets = animationTargets(comp);
+            if (targets.layers.length === 0) {
+                setStatus(targets.excludedAmplitude ?
+                    "Only the Audio Amplitude layer is selected. Select the layers to animate in the Timeline." :
+                    "Select the layers to animate in the Timeline, then click Generate Animation.", "error");
+                return;
+            }
+            var plan = animation.plan(comp, targets.layers, res.beats, {
+                scale: c.targets.animScale.value === true,
+                opacity: c.targets.animOpacity.value === true,
+                position: c.targets.animPosition.value === true,
+                intensity: c.intensity.value
+            });
+            if (!plan.ok) {
+                setStatus(plan.error, "error");
+                return;
+            }
+            if (plan.pulses === 0) {
+                var why = animationNotes(plan, null);
+                setStatus("No keyframes were added. " + (why.length ? why.join(" ") : ""), "warn");
+                return;
+            }
+            if (plan.propsWithKeys > 0) {
+                var go = confirm((plan.propsWithKeys === 1 ? "1 property" : plan.propsWithKeys + " properties") +
+                    " you chose to animate already " + (plan.propsWithKeys === 1 ? "has" : "have") +
+                    " keyframes.\n\nBeatSync will not change or replace them, and skips beats that would " +
+                    "touch them. But adding keyframes between existing ones can change the motion between " +
+                    "them.\n\nAdd the beat pulses anyway? (Edit > Undo removes them in one step.)",
+                    true, BeatSync.NAME);
+                if (!go) {
+                    setStatus("Cancelled. Nothing was changed.", "info");
+                    return;
+                }
+            }
+            setStatus("Generating animation...", "info");
+            var out = utils.withUndo("Generate Beat Animation", function () {
+                return animation.apply(plan);
+            });
+            if (!out.ok) {
+                setStatus(out.error, "error");
+                return;
+            }
+            var labels = [];
+            for (var j = 0; j < plan.jobs.length; j++) {
+                if (utils.indexOf(labels, plan.jobs[j].label) < 0) { labels.push(plan.jobs[j].label); }
+            }
+            var msg = "Added " + plural(out.pulses, "pulse") + " (" + plural(out.keys, "keyframe") + ") to " +
+                plural(out.layers, "layer") + ": " + labels.join(", ") + ".";
+            var notes = animationNotes(plan, out);
+            if (targets.excludedAmplitude) { notes.push("The Audio Amplitude layer was left out."); }
+            if (notes.length > 0) {
+                setStatus(msg + " Note: " + notes[0] +
+                    (notes.length > 1 ? " (+" + (notes.length - 1) + " more - hover for details)" : ""), "warn");
+                c.status.helpTip = msg + "\n\n" + notes.join("\n");
             } else {
                 setStatus(msg + " Edit > Undo removes them in one step.", "ok");
             }
@@ -745,6 +847,7 @@
         c.detectBtn.onClick = guard("Detect Beats", detectBeats);
         c.createMarkersBtn.onClick = guard("Create Markers", createMarkers);
         c.clearMarkersBtn.onClick = guard("Clear Generated", clearMarkers);
+        c.generateBtn.onClick = guard("Generate Animation", generateAnimation);
         for (var pk in c.params) {
             if (c.params.hasOwnProperty(pk)) {
                 c.params[pk].onChange = guard("detection settings", onDetectionSettingChanged);
@@ -776,6 +879,7 @@
                 detectBeats: detectBeats,
                 createMarkers: createMarkers,
                 clearMarkers: clearMarkers,
+                generateAnimation: generateAnimation,
                 showHowTo: showHowTo,
                 showAbout: showAbout,
                 setStatus: setStatus

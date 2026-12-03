@@ -9,9 +9,9 @@ After Effects already produces with
 *Both Channels* slider keyframes, and analyses those values. If that data is
 missing, BeatSync tells you how to create it. It never makes it up.
 
-> **Status: development preview (v0.3.0). Not ready for release.**
-> The panel, amplitude reading, beat detection and timeline markers
-> (stages 1-4) are implemented. Animation is not.
+> **Status: development preview (v0.4.0). Not ready for release.**
+> The full workflow is implemented (stages 1-5): amplitude reading, beat
+> detection, timeline markers and scale/opacity/position pulse animation.
 > BeatSync has **not yet been run in Adobe After Effects**. All testing so far
 > uses mocks of the After Effects scripting API (see
 > [Testing](#testing)). No After Effects version is claimed as supported.
@@ -24,7 +24,7 @@ missing, BeatSync tells you how to create it. It never makes it up.
 | 2 | Reading amplitude keyframes | Implemented, tested against mocks only |
 | 3 | Beat (peak) detection | Implemented, tested on synthetic data and mocks only |
 | 4 | Timeline markers (create / clear generated) | Implemented, tested against mocks only |
-| 5 | Scale / opacity / position pulse animation | Not started. Button disabled |
+| 5 | Scale / opacity / position pulse animation | Implemented, tested against mocks only |
 | 6 | Error-handling review, packaging | Not started |
 
 Every stage also needs to be checked inside After Effects using
@@ -57,8 +57,8 @@ src/
   audio_reader.jsx        Finds Audio Amplitude layers, reads Both Channels keyframes
   beat_detector.jsx       Peak detection (threshold, sensitivity, spacing, smoothing)
   marker_manager.jsx      Creates / clears BeatSync composition markers
+  animation_engine.jsx    Plans and writes beat pulse keyframes
   ui.jsx                  ScriptUI panel and controller
-  (stage 5) animation_engine.jsx
 tests/
   run_tests.js            Runs everything (npm test)
   es3_check.js            ExtendScript (ES3) syntax/API compatibility check
@@ -66,6 +66,7 @@ tests/
   audio_reader_tests.js    > Tests against a mocked AE DOM + ScriptUI
   beat_detector_tests.js  |
   marker_manager_tests.js |
+  animation_engine_tests.js
   ui_tests.js             /
   lib/                    Mocks and the test harness
   sample_amplitude_data.json   Synthetic amplitude fixture (120 BPM)
