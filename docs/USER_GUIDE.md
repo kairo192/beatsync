@@ -107,6 +107,7 @@ frame. BeatSync keeps only peaks that pass all of these tests:
 | **Sensitivity** (%) | How small a sudden rise in loudness may be and still count. The rise must be large compared both to the track's loudness range and to the peak's own loudness, so steady loud music or noise doesn't produce beats. Raise it to catch softer hits (hi-hats, snares). | 50 |
 | **Min spacing** (ms) | Two beats are never closer than this. When peaks compete, the louder one is kept. 500 ms = at most 120 beats per minute. | 250 |
 | **Smoothing** (frames) | Averages each value with its neighbours before searching, which ignores frame-to-frame jitter. Beat times still come from the real loudest frame. High values merge beats that are close together. | 1 |
+| **Adapt to loudness changes** | Threshold and Sensitivity are measured against the music within about 1.5 s of each peak, not the whole track. A quiet verse keeps its beats next to a loud chorus. Near-silence is never stretched into beats. Turn it off to use one Threshold for the whole track. | on |
 
 Afterwards the panel shows the number of beats, the first and last beat,
 and an approximate tempo. The tempo comes from the typical gap between
@@ -121,6 +122,10 @@ again to apply it. Your settings are remembered between sessions.
 - **Too many beats:** raise Threshold, lower Sensitivity, or raise Min spacing.
 - **Missing beats:** lower Threshold or raise Sensitivity. Check that Min
   spacing isn't longer than the gap between beats.
+- **Quiet passages lose their beats:** make sure Adapt to loudness changes
+  is on.
+- **Background sounds in quiet passages count as beats:** turn Adapt to
+  loudness changes off, or raise Threshold.
 - **Only the kick drum is wanted:** keep Sensitivity moderate and use a Min
   spacing slightly below the beat interval (e.g. 400 ms at 120 BPM).
 

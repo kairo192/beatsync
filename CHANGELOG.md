@@ -21,6 +21,15 @@ Workflow improvements. Not yet run in Adobe After Effects.
   75% influence) while the hit stays sharp. If After Effects rejects the
   easing, the pulses stay linear and the panel warns.
 
+- **Adapt to loudness changes** (on by default): Threshold and
+  Sensitivity are measured against the music within 1.5 s of each peak,
+  not the whole track. On a synthetic quiet-verse/loud-chorus track, the
+  verse went from 0 to 12 of 15 beats found, with no false beats. Strength
+  stays relative to the whole track. The local range is floored at 15% of
+  the track's range so near-silence isn't stretched into beats. Sliding
+  min/max is O(n).
+- `tools/detect_file.js --adaptive 0|1`.
+
 ### Changed
 - **Detect Beats** reads the chosen amplitude layer first when it hasn't
   been read, and keeps any amplitude warnings visible.

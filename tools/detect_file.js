@@ -5,7 +5,7 @@
  * exported with tools/export_amplitude.jsx.
  *
  *   node tools/detect_file.js <file.json> [--sensitivity N] [--threshold N]
- *                             [--minSpacing MS] [--smoothing N] [--list]
+ *                             [--minSpacing MS] [--smoothing N] [--adaptive 0|1] [--list]
  *
  * When the file has non-empty "expectedBeats", the result is scored: a
  * detected beat matches an expected one within one frame.
@@ -16,7 +16,7 @@ const fs = require("fs");
 const path = require("path");
 const { createEnvironment } = require("../tests/lib/env");
 
-const OPTION_KEYS = ["sensitivity", "threshold", "minSpacing", "smoothing"];
+const OPTION_KEYS = ["sensitivity", "threshold", "minSpacing", "smoothing", "adaptive"];
 
 function loadDetector() {
     return createEnvironment().load(["utils.jsx", "beat_detector.jsx"]).beatDetector;
@@ -75,7 +75,7 @@ function parseArgs(argv) {
         }
         out.file = a;
     }
-    if (!out.file) { throw new Error("Usage: node tools/detect_file.js <file.json> [--sensitivity N] [--threshold N] [--minSpacing MS] [--smoothing N] [--list]"); }
+    if (!out.file) { throw new Error("Usage: node tools/detect_file.js <file.json> [--sensitivity N] [--threshold N] [--minSpacing MS] [--smoothing N] [--adaptive 0|1] [--list]"); }
     return out;
 }
 
@@ -88,7 +88,7 @@ function main() {
     const o = result.options;
     console.log(path.basename(args.file) + ": " + fixture.keyframes.length + " keyframes");
     console.log("settings: sensitivity " + o.sensitivity + ", threshold " + o.threshold +
-        ", minSpacing " + o.minSpacing + " ms, smoothing " + o.smoothing);
+        ", minSpacing " + o.minSpacing + " ms, smoothing " + o.smoothing + ", adaptive " + (o.adaptive ? "on" : "off"));
     console.log(result.count + " beats" + (result.tempo ? ", ~" + Math.round(result.tempo.bpm) + " BPM" : "") +
         " (" + result.candidates + " peaks examined; rejected: " + result.rejectedByThreshold + " threshold, " +
         result.rejectedBySensitivity + " sensitivity, " + result.rejectedBySpacing + " spacing)");

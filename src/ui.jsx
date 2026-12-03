@@ -270,6 +270,11 @@
             var p = ui.DETECTION_PARAMS[i];
             c.params[p.key] = addParamRow(detSec, p);
         }
+        c.adaptive = detSec.add("checkbox", undefined, "Adapt to loudness changes");
+        c.adaptive.value = utils.getBoolPref("adaptive", detector.PARAMS.adaptive.def === 1);
+        c.adaptive.helpTip = "Judge each beat against the music around it (about " + detector.ADAPT_WINDOW +
+            " s each side) instead of the whole track, so quiet passages keep their beats next to loud ones. " +
+            "Turn off to use one Threshold for the whole track.";
         c.detectBtn = addButton(detSec, "Detect Beats",
             "Find beats in the amplitude data read above. Does not modify the project.");
         var markerRow = addRow(detSec);
@@ -606,6 +611,7 @@
                 var key = ui.DETECTION_PARAMS[k].key;
                 o[key] = c.params[key].value;
             }
+            o.adaptive = c.adaptive.value === true ? 1 : 0;
             return o;
         }
 
@@ -937,6 +943,10 @@
                 c.params[pk].onChange = guard("detection settings", onDetectionSettingChanged);
             }
         }
+        c.adaptive.onClick = guard("detection settings", function () {
+            utils.setPref("adaptive", c.adaptive.value === true);
+            onDetectionSettingChanged();
+        });
         c.aboutBtn.onClick = guard("About", showAbout);
         c.layerList.onChange = guard("layer list", function () {
             var desc = selectedDescriptor();

@@ -401,6 +401,19 @@ describe("ui: Detect Beats", () => {
         assert.strictEqual(ctl.state.beats.count, 11);
     });
 
+    test("Adapt to loudness changes: on by default, passed to the detector, persisted", () => {
+        const { c, ctl, env } = readyPanel();
+        assert.strictEqual(c.adaptive.value, true);
+        c.detectBtn.onClick();
+        assert.strictEqual(ctl.state.beats.options.adaptive, 1);
+        c.adaptive.value = false;
+        c.adaptive.onClick();
+        assert.strictEqual(ctl.state.beats, null, "results are stale");
+        assert.strictEqual(env.app.settings.store["BeatSync/adaptive"], "false");
+        c.detectBtn.onClick();
+        assert.strictEqual(ctl.state.beats.options.adaptive, 0);
+    });
+
     test("changing a setting marks previous results as stale", () => {
         const { c, ctl } = readyPanel();
         c.detectBtn.onClick();

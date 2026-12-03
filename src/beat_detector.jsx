@@ -23,6 +23,11 @@
  *   3. Minimum spacing (ms): two beats can never be closer than this. When
  *      peaks compete, the louder one is kept (not simply the earlier one).
  *
+ * "Loudness range" in tests 1 and 2 is, by default (adaptive mode), the
+ * range of the music within ADAPT_WINDOW seconds of the peak, so a quiet
+ * verse is judged on its own terms next to a loud chorus. With adaptive
+ * off it is the whole track's range. See ADAPT_WINDOW below.
+ *
  * Optional smoothing (a centred moving average) suppresses frame-to-frame
  * jitter before peaks are searched. Smoothing can shift and flatten a peak,
  * so each beat's time is then refined to the loudest RAW sample within the
@@ -40,8 +45,20 @@
         sensitivity: { min: 0, max: 100, def: 50 },
         threshold: { min: 0, max: 100, def: 30 },
         minSpacing: { min: 50, max: 2000, def: 250 },   // milliseconds
-        smoothing: { min: 0, max: 10, def: 1 }           // radius in frames
+        smoothing: { min: 0, max: 10, def: 1 },          // radius in frames
+        adaptive: { min: 0, max: 1, def: 1 }             // 1 = measure against nearby loudness
     };
+
+    /*
+     * Adaptive mode: Threshold and Sensitivity are measured against the
+     * loudness range of the surrounding ADAPT_WINDOW seconds (each side)
+     * instead of the whole track, so a quiet verse keeps its beats next to a
+     * loud chorus. The local range is never taken as smaller than
+     * ADAPT_MIN_SHARE of the whole track's range; otherwise near-silence
+     * would be stretched to full scale and its noise would become beats.
+     */
+    detector.ADAPT_WINDOW = 1.5;
+    detector.ADAPT_MIN_SHARE = 0.15;
 
     /*
      * Required rise (in normalised loudness, 0-1) at sensitivity 0 and 100.
@@ -63,6 +80,40 @@
     /* ------------------------------------------------------------------ */
     /* Helpers                                                             */
     /* ------------------------------------------------------------------ */
+
+    /**
+     * Sliding minimum and range of `s` over [i - w, i + w], with the range
+     * floored at minSpan. O(n) with monotonic queues (long songs at 30 fps
+     * have thousands of samples, and ExtendScript is slow).
+     * Returns { lo: [], span: [] }.
+     */
+    detector.localRange = function (s, w, minSpan) {
+        var n = s.length;
+        var lo = [];
+        var span = [];
+        var minQ = [];  // indices, values increasing
+        var maxQ = [];  // indices, values decreasing
+        var minHead = 0;
+        var maxHead = 0;
+        var added = 0;
+        for (var i = 0; i < n; i++) {
+            var right = Math.min(n - 1, i + w);
+            while (added <= right) {
+                while (minQ.length > minHead && s[minQ[minQ.length - 1]] >= s[added]) { minQ.pop(); }
+                minQ.push(added);
+                while (maxQ.length > maxHead && s[maxQ[maxQ.length - 1]] <= s[added]) { maxQ.pop(); }
+                maxQ.push(added);
+                added++;
+            }
+            var left = i - w;
+            while (minQ[minHead] < left) { minHead++; }
+            while (maxQ[maxHead] < left) { maxHead++; }
+            var mn = s[minQ[minHead]];
+            lo.push(mn);
+            span.push(Math.max(s[maxQ[maxHead]] - mn, minSpan));
+        }
+        return { lo: lo, span: span };
+    };
 
     /** Returns a complete, clamped, integer copy of the detection options. */
     detector.normalizeOptions = function (options) {
@@ -212,6 +263,13 @@
         // within one minimum spacing of it (beats cannot be closer than that).
         // At least 2 samples so a single noisy sample is not the whole valley.
         var interval = (times[n - 1] - times[0]) / (n - 1);
+
+        // Scale for the threshold and rise tests: per sample in adaptive
+        // mode, the whole track otherwise. `strength` (used for animation
+        // and marker comments) always stays relative to the whole track.
+        var local = opts.adaptive === 1 ?
+            detector.localRange(s, Math.max(1, Math.round(detector.ADAPT_WINDOW / interval)),
+                detector.ADAPT_MIN_SHARE * range) : null;
         var lookback = Math.max(2, Math.round(Math.max(spacing, 0.1) / interval));
 
         // 2. Local maxima. A plateau counts once, at its first sample, and
@@ -227,19 +285,20 @@
                 result.candidates++;
 
                 // 3. Threshold test.
-                if (norm[i] < floor) {
+                var level = local ? (s[i] - local.lo[i]) / local.span[i] : norm[i];
+                if (level < floor) {
                     result.rejectedByThreshold++;
                 } else {
                     // 4. Sensitivity (rise) test.
-                    var valley = norm[i];
+                    var valley = s[i];
                     for (var b = Math.max(0, i - lookback); b < i; b++) {
-                        if (norm[b] < valley) { valley = norm[b]; }
+                        if (s[b] < valley) { valley = s[b]; }
                     }
-                    var rise = norm[i] - valley;
+                    var rise = (s[i] - valley) / (local ? local.span[i] : range);
                     // Contrast: the same rise relative to the peak's own
                     // loudness, in the un-normalised (smoothed) signal.
                     var peakLevel = Math.abs(s[i]);
-                    var contrast = peakLevel > FLAT_EPSILON ? (rise * range) / peakLevel : 0;
+                    var contrast = peakLevel > FLAT_EPSILON ? (s[i] - valley) / peakLevel : 0;
                     if (rise < needRise || contrast < needRise) {
                         result.rejectedBySensitivity++;
                     } else {
