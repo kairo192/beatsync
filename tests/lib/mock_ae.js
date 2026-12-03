@@ -24,6 +24,18 @@ function invalidatable(target) {
     });
 }
 
+/** PropertyValueType / KeyframeInterpolationType enums (values are arbitrary in the mock). */
+const PVT = { NO_VALUE: 6012, ThreeD_SPATIAL: 6013, ThreeD: 6014, TwoD_SPATIAL: 6015, TwoD: 6016, OneD: 6017 };
+const KIT = { LINEAR: 6612, BEZIER: 6613, HOLD: 6614 };
+
+class KeyframeEase {
+    constructor(speed, influence) {
+        if (influence < 0.1 || influence > 100) { throw new Error("After Effects error: influence out of range"); }
+        this.speed = speed;
+        this.influence = influence;
+    }
+}
+
 class Property {
     constructor(opts) {
         this.name = opts.name || "Slider";
@@ -36,6 +48,25 @@ class Property {
         this.dimensionsSeparated = !!opts.dimensionsSeparated;
         this.canVaryOverTime = opts.canVaryOverTime !== false;
         this.spatialTangents = {}; // key time -> {in, out}
+        this.propertyValueType = opts.propertyValueType || PVT.OneD;
+        // Ease array length AE accepts; defaults follow the documented rule.
+        this.easeDims = opts.easeDims || (this.propertyValueType === PVT.TwoD ? 2 :
+            this.propertyValueType === PVT.ThreeD ? 3 : 1);
+        this.interpolation = {}; // key time -> {in, out}
+        this.temporalEase = {};  // key time -> {in: [KeyframeEase], out: [...]}
+    }
+    setInterpolationTypeAtKey(i, inType, outType) {
+        this.checkIndex(i);
+        this.interpolation[this.keys[i - 1].time] = { in: inType, out: outType === undefined ? inType : outType };
+    }
+    setTemporalEaseAtKey(i, inEase, outEase) {
+        this.checkIndex(i);
+        if (this.failEase) { throw new Error("After Effects error: ease failed (mock)"); }
+        if (inEase.length !== this.easeDims || (outEase && outEase.length !== this.easeDims)) {
+            throw new Error("After Effects error: ease array length " + inEase.length + ", expected " + this.easeDims);
+        }
+        this.easeCalls = (this.easeCalls || 0) + 1;
+        this.temporalEase[this.keys[i - 1].time] = { in: inEase.slice(), out: (outEase || inEase).slice() };
     }
     setSpatialTangentsAtKey(i, inT, outT) {
         this.checkIndex(i);
@@ -182,10 +213,11 @@ function transformGroup(o) {
     }, extra || {}));
     const children = [
         make("Anchor Point", "ADBE Anchor Point", [0, 0, 0]),
-        make("Position", "ADBE Position", pos, { dimensionsSeparated: !!opts.separated }),
+        make("Position", "ADBE Position", pos, { dimensionsSeparated: !!opts.separated, propertyValueType: PVT.ThreeD_SPATIAL }),
         make("X Position", "ADBE Position_0", pos[0]),
         make("Y Position", "ADBE Position_1", pos[1], { keys: keys.yposition || [] }),
-        make("Scale", "ADBE Scale", opts.scale || [100, 100, 100]),
+        make("Scale", "ADBE Scale", opts.scale || [100, 100, 100],
+            { propertyValueType: PVT.ThreeD, easeDims: opts.scaleEaseDims }),
         make("Rotation", "ADBE Rotate Z", 0),
         make("Opacity", "ADBE Opacity", opts.opacity !== undefined ? opts.opacity : 100)
     ];
@@ -346,6 +378,9 @@ module.exports = {
     PropertyGroup,
     MarkerValue,
     markerProperty,
+    KeyframeEase,
+    PropertyValueType: PVT,
+    KeyframeInterpolationType: KIT,
     Layer,
     CompItem,
     FootageItem,

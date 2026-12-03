@@ -17,6 +17,9 @@ Workflow improvements. Not yet run in Adobe After Effects.
   panel points to the menu path.
 - **Pulse on** (Animation): every beat, every 2nd, every 4th, or the
   strongest half. Persisted. The status line says how many beats were used.
+- Pulses settle smoothly: each release key is eased in (Bezier, zero speed,
+  75% influence) while the hit stays sharp. If After Effects rejects the
+  easing, the pulses stay linear and the panel warns.
 
 ### Changed
 - **Detect Beats** reads the chosen amplitude layer first when it hasn't

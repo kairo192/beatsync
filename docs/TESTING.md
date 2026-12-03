@@ -122,6 +122,7 @@ separated position dimensions.
 - [ ] Localized AE: the panel explains the menu path instead of failing silently.
 - [ ] Detect Beats without Read Amplitude: reads, then detects.
 - [ ] Pulse on: Every 2nd beat gives half the pulses; Strongest half pulses only on the louder hits.
+- [ ] Graph Editor: each pulse rises in one frame and eases into the release key (curve flattens at the release). No "settle linearly" warning on 2D layers, 3D layers, shape and text layers.
 
 ### Stage 6: packaging and tools
 
@@ -173,3 +174,6 @@ haven't been observed in the application yet:
     active comp, even when the click came from the panel.
 14. Without `Layer.id`, the command's new layer is placed above existing
     layers of the same name (BeatSync picks the topmost).
+15. `setTemporalEaseAtKey` takes one `KeyframeEase` per temporal dimension:
+    1 for Opacity and spatial Position, 2 or 3 for Scale (BeatSync tries
+    the documented count first, then the others).

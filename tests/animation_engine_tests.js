@@ -244,6 +244,55 @@ describe("animation: values", () => {
     });
 });
 
+describe("animation: easing", () => {
+    test("only release keys are eased: Bezier in with zero speed, linear out", () => {
+        const ctx = setup();
+        const layer = addLayer(ctx);
+        generate(ctx, [layer], beatsAt([1, 2]), { scale: true, opacity: true, position: true, intensity: 50 });
+        const KIT = ctx.ae.KeyframeInterpolationType;
+        [["ADBE Scale", 3], ["ADBE Opacity", 1], ["ADBE Position", 1]].forEach(([m, dims]) => {
+            const prop = layer.tp(m);
+            const eased = Object.keys(prop.temporalEase).map(Number).sort((a, b) => a - b);
+            assert.deepStrictEqual(eased.map((t) => Math.round(t / FD)), [36, 66], m + " release frames");
+            eased.forEach((t) => {
+                const e = prop.temporalEase[t];
+                assert.strictEqual(e.in.length, dims, m);
+                assert.strictEqual(e.in[0].speed, 0);
+                assert.strictEqual(e.in[0].influence, 75);
+                assert.deepStrictEqual(prop.interpolation[t], { in: KIT.BEZIER, out: KIT.LINEAR });
+            });
+        });
+    });
+
+    test("falls back to the ease size After Effects accepts", () => {
+        const ctx = setup();
+        const layer = addLayer(ctx, { transform: { scaleEaseDims: 2 } });
+        const { out } = generate(ctx, [layer], beatsAt([1, 2, 3]), { scale: true, intensity: 50 });
+        assert.strictEqual(out.warnings.length, 0);
+        const prop = layer.tp("ADBE Scale");
+        assert.strictEqual(Object.keys(prop.temporalEase).length, 3);
+        assert.strictEqual(prop.easeCalls, 3, "the working size is remembered after the first key");
+    });
+
+    test("easing failure leaves linear pulses and a warning", () => {
+        const ctx = setup();
+        const layer = addLayer(ctx);
+        layer.tp("ADBE Opacity").failEase = true;
+        const { out } = generate(ctx, [layer], beatsAt([1]), { opacity: true, intensity: 50 });
+        assert.strictEqual(out.ok, true);
+        assert.strictEqual(layer.tp("ADBE Opacity").numKeys, 3);
+        assert.ok(/Opacity pulses on "Logo" settle linearly/.test(out.warnings[0]), out.warnings[0]);
+    });
+
+    test("can be switched off", () => {
+        const ctx = setup();
+        ctx.e.SMOOTH_RELEASE = false;
+        const layer = addLayer(ctx);
+        generate(ctx, [layer], beatsAt([1]), { scale: true, intensity: 50 });
+        assert.strictEqual(Object.keys(layer.tp("ADBE Scale").temporalEase).length, 0);
+    });
+});
+
 describe("animation: existing animation", () => {
     test("follows existing keyframes and leaves them unchanged", () => {
         const ctx = setup();

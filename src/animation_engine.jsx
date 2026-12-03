@@ -14,7 +14,9 @@
  *                     pulse or fall before 0)
  *   peak t            pulse value
  *   rel  t + n * fd   resting value; n = 60% of the gap to the next beat,
- *                     1 to 6 frames, always before the next beat
+ *                     1 to 6 frames, always before the next beat. Eased in
+ *                     (Bezier, zero speed), so the pulse hits sharply and
+ *                     settles softly
  *
  * Resting values are read from the property's own animation at that time
  * (valueAtTime with preExpression = true) BEFORE any key is written, so a
@@ -58,6 +60,8 @@
     engine.RELEASE_SHARE = 0.6;        // release length as a share of the gap to the next beat
     engine.MIN_STRENGTH_FACTOR = 0.4;
     engine.MIN_GAP_FRAMES = 2;         // beats closer than this cannot hold a full pulse
+    engine.SMOOTH_RELEASE = true;      // ease into each release key (sharp hit, soft settle)
+    engine.RELEASE_INFLUENCE = 75;     // % ease influence on the release key
 
     /** Which beats get a pulse. Keys are stored in preferences; keep them stable. */
     engine.PULSE_MODES = [
@@ -299,7 +303,8 @@
             collisions: 0,
             existingKeys: existing.length,
             hasExpression: hasActiveExpression(prop),
-            linearSpatial: target.key === "position" && !found.separatedY
+            linearSpatial: target.key === "position" && !found.separatedY,
+            isRelease: []        // parallel to times: true for release keys
         };
         // Without keyframes the pre-expression value is the same at every
         // time: read it once instead of once per key (each read is a call
@@ -320,11 +325,14 @@
             if (usePre) {
                 job.times.push(p.pre);
                 job.values.push(shape.rest(base(p.pre)));
+                job.isRelease.push(false);
             }
             job.times.push(p.peak);
             job.values.push(shape.peak(base(p.peak), p.factor));
+            job.isRelease.push(false);
             job.times.push(p.release);
             job.values.push(shape.rest(base(p.release)));
+            job.isRelease.push(true);
             lastWritten = p.release;
             job.pulses++;
         }
@@ -429,8 +437,11 @@
         return res;
     };
 
-    /** Makes the motion path straight through the new Position keys. */
-    function straightenPath(job) {
+    /**
+     * Calls fn(keyIndex, k) for every key this job wrote, where k indexes
+     * job.times. One pass over the property's keys (both lists are sorted).
+     */
+    function forEachWrittenKey(job, fn) {
         var prop = job.prop;
         var n = prop.numKeys;
         var t = 0;
@@ -438,13 +449,73 @@
             var kt = prop.keyTime(i);
             while (t < job.times.length && job.times[t] < kt - 1e-6) { t++; }
             if (t < job.times.length && Math.abs(job.times[t] - kt) <= 1e-6) {
-                var dims = job.values[t].length;
-                var zero = [];
-                for (var d = 0; d < dims; d++) { zero.push(0); }
-                prop.setSpatialTangentsAtKey(i, zero, zero);
+                fn(i, t);
                 t++;
             }
         }
+    }
+
+    /** Makes the motion path straight through the new Position keys. */
+    function straightenPath(job) {
+        forEachWrittenKey(job, function (keyIndex, k) {
+            var zero = [];
+            for (var d = 0; d < job.values[k].length; d++) { zero.push(0); }
+            job.prop.setSpatialTangentsAtKey(keyIndex, zero, zero);
+        });
+    }
+
+    /**
+     * Ease arrays need one KeyframeEase per temporal dimension: 1 for
+     * one-dimensional and spatial properties (Position), 2 or 3 for Scale
+     * depending on the layer. The documented rule comes first; the other
+     * counts are tried if After Effects rejects it.
+     */
+    function easeDimensionCandidates(job) {
+        var first = 1;
+        try {
+            var t = job.prop.propertyValueType;
+            if (typeof PropertyValueType !== "undefined") {
+                if (t === PropertyValueType.TwoD) { first = 2; }
+                else if (t === PropertyValueType.ThreeD) { first = 3; }
+            }
+        } catch (e) { first = 1; }
+        var list = [first];
+        for (var n = 1; n <= 3; n++) { if (n !== first) { list.push(n); } }
+        return list;
+    }
+
+    function easeList(count, speed, influence) {
+        var list = [];
+        for (var i = 0; i < count; i++) { list.push(new KeyframeEase(speed, influence)); }
+        return list;
+    }
+
+    /**
+     * Sharp hit, soft settle: each release key gets an eased (Bezier)
+     * incoming curve with zero speed. The outgoing side stays linear.
+     */
+    function easeReleases(job) {
+        var prop = job.prop;
+        var known = 0;
+        var candidates = easeDimensionCandidates(job);
+        forEachWrittenKey(job, function (keyIndex, k) {
+            if (!job.isRelease[k]) { return; }
+            prop.setInterpolationTypeAtKey(keyIndex, KeyframeInterpolationType.BEZIER,
+                KeyframeInterpolationType.LINEAR);
+            var tries = known ? [known] : candidates;
+            var lastError = null;
+            for (var c = 0; c < tries.length; c++) {
+                try {
+                    prop.setTemporalEaseAtKey(keyIndex, easeList(tries[c], 0, engine.RELEASE_INFLUENCE),
+                        easeList(tries[c], 0, 33.33));
+                    known = tries[c];
+                    return;
+                } catch (e) {
+                    lastError = e;
+                }
+            }
+            throw lastError;
+        });
     }
 
     /**
@@ -477,6 +548,14 @@
                 } catch (e2) {
                     out.warnings.push("The motion path of \"" + job.layerName + "\" may curve between pulses " +
                         "(" + utils.errorMessage(e2) + ").");
+                }
+            }
+            if (engine.SMOOTH_RELEASE) {
+                try {
+                    easeReleases(job);
+                } catch (e3) {
+                    out.warnings.push(job.label + " pulses on \"" + job.layerName + "\" settle linearly " +
+                        "(easing could not be set: " + utils.errorMessage(e3) + ").");
                 }
             }
         }

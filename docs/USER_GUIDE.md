@@ -176,8 +176,9 @@ so and changes nothing.
 Markers always mark every detected beat.
 
 Each beat becomes a short pulse: the property jumps on the beat frame
-(1-frame attack) and returns within up to 6 frames, always before the next
-beat. Louder beats pulse more.
+(1-frame attack) and eases back within up to 6 frames, always before the
+next beat. The hit is sharp and the settle is smooth. Louder beats pulse
+more.
 
 | Property | Pulse | At Intensity 100% |
 |----------|-------|-------------------|
