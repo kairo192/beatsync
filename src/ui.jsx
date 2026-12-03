@@ -249,13 +249,17 @@
 
         /* Audio amplitude ------------------------------------------------- */
         var ampSec = addSection(win, "Audio Amplitude");
+        var convertRow = addRow(ampSec);
+        c.convertBtn = addButton(convertRow, "Convert Audio",
+            "Run After Effects' own Animation > Keyframe Assistant > Convert Audio to Keyframes on this " +
+            "composition, then choose and read the new Audio Amplitude layer. Covers the work area. One undo step.");
+        c.howToBtn = addButton(convertRow, "How to...", "How to create amplitude keyframes from your audio.");
         c.layerList = ampSec.add("dropdownlist", undefined, []);
         c.layerList.alignment = ["fill", "top"];
         c.layerList.helpTip = "Audio Amplitude layers found in the composition (created by Convert Audio to Keyframes).";
         var ampRow = addRow(ampSec);
         c.useSelectedBtn = addButton(ampRow, "Use Selected", "Use the layer currently selected in the Timeline.");
-        c.howToBtn = addButton(ampRow, "How to...", "How to create amplitude keyframes from your audio.");
-        c.readBtn = addButton(ampSec, "Read Amplitude", "Read the Both Channels keyframes of the chosen layer.");
+        c.readBtn = addButton(ampRow, "Read Amplitude", "Read the Both Channels keyframes of the chosen layer.");
         c.ampInfo = addInfoText(ampSec, "No amplitude data read yet.", 2);
         setTextColor(c.ampInfo, COLORS.dim);
 
@@ -292,6 +296,22 @@
             })(tgt.key, cb);
             c.targets[tgt.key] = cb;
         }
+        var pulseRow = addRow(animSec);
+        var pulseLabel = pulseRow.add("statictext", undefined, "Pulse on");
+        pulseLabel.preferredSize.width = 70;
+        c.pulseOn = pulseRow.add("dropdownlist", undefined, []);
+        c.pulseOn.alignment = ["fill", "center"];
+        c.pulseOn.helpTip = pulseLabel.helpTip = "Which detected beats get a pulse. Markers always mark every beat.";
+        var savedPulse = utils.getPref("pulseOn", "all");
+        var pulseIndex = 0;
+        for (i = 0; i < animation.PULSE_MODES.length; i++) {
+            c.pulseOn.add("item", animation.PULSE_MODES[i].label);
+            if (animation.PULSE_MODES[i].key === savedPulse) { pulseIndex = i; }
+        }
+        c.pulseOn.selection = pulseIndex;
+        c.pulseOn.onChange = function () {
+            if (c.pulseOn.selection) { utils.setPref("pulseOn", animation.PULSE_MODES[c.pulseOn.selection.index].key); }
+        };
         c.intensity = addParamRow(animSec, ui.INTENSITY_PARAM);
         c.generateBtn = addButton(animSec, "Generate Animation",
             "Add pulse keyframes on every detected beat to the layers selected in the Timeline. " +
@@ -511,20 +531,24 @@
             setStatus("Using \"" + layer.name + "\". Click Read Amplitude.", "ok");
         }
 
-        function readAmplitude() {
+        /**
+         * Reads the chosen amplitude layer. `prefix` is put before the
+         * success message. Returns true when data was read.
+         */
+        function readAmplitude(prefix) {
             var comp = ensureComp();
-            if (!comp) { return; }
+            if (!comp) { return false; }
             var desc = selectedDescriptor();
             if (!desc) {
-                setStatus("Choose an Audio Amplitude layer first, or select it in the Timeline and click " +
-                    "Use Selected. Click How to... if you have not created one yet.", "error");
-                return;
+                setStatus("Choose an Audio Amplitude layer first, or click Convert Audio to create one from " +
+                    "your music (see How to...).", "error");
+                return false;
             }
             var layer = utils.resolveLayer(comp, desc);
             if (!layer) {
                 refresh(true);
                 setStatus("The layer \"" + desc.name + "\" could not be found any more. The list was refreshed.", "error");
-                return;
+                return false;
             }
 
             setStatus("Reading amplitude keyframes...", "info");
@@ -536,12 +560,12 @@
             if (!data.ok) {
                 clearAmplitude();
                 setStatus(data.error, "error");
-                return;
+                return false;
             }
 
             state.amplitude = data;
             c.ampInfo.text = reader.summarize(data, comp);
-            var msg = "Read " + data.count + " keyframes from \"" + data.effectName + "\" on \"" +
+            var msg = (prefix || "") + "Read " + data.count + " keyframes from \"" + data.effectName + "\" on \"" +
                 data.layerName + "\".";
             if (data.warnings.length > 0) {
                 msg += " Warning: " + data.warnings[0];
@@ -553,6 +577,27 @@
             } else {
                 setStatus(msg + " Click Detect Beats.", "ok");
             }
+            return true;
+        }
+
+        /**
+         * Runs After Effects' Convert Audio to Keyframes, then chooses and
+         * reads the layer it created.
+         */
+        function convertAudio() {
+            var comp = ensureComp();
+            if (!comp) { return; }
+            setStatus("Running Convert Audio to Keyframes... (long songs can take a while)", "info");
+            var res = reader.runConvertAudio(comp);
+            if (!res.ok) {
+                if (res.manual) { refresh(true); }
+                setStatus(res.error, res.manual ? "warn" : "error");
+                return;
+            }
+            var desc = utils.describeLayer(res.layer);
+            refresh(true);
+            populateLayers(state.layers, desc);
+            readAmplitude("Created \"" + desc.name + "\" with Convert Audio to Keyframes. ");
         }
 
         function detectionOptions() {
@@ -583,11 +628,12 @@
         function detectBeats() {
             var comp = ensureComp();
             if (!comp) { return; }
+            // One click fewer: read the chosen layer first when needed.
+            var autoRead = false;
             if (!state.amplitude || state.amplitude.compId !== comp.id) {
                 clearBeats();
-                setStatus("Read the amplitude data first: choose the Audio Amplitude layer and click " +
-                    "Read Amplitude, then Detect Beats.", "error");
-                return;
+                if (!readAmplitude()) { return; }
+                autoRead = true;
             }
             var res = detector.detect(state.amplitude.times, state.amplitude.values, detectionOptions());
             if (!res.ok) {
@@ -607,9 +653,18 @@
                     " too small for Sensitivity). Try a higher Sensitivity or a lower Threshold.", "warn");
                 return;
             }
-            setStatus("Detected " + res.count + " beat" + (res.count === 1 ? "" : "s") +
+            var done = (autoRead ? "Read " + state.amplitude.count + " keyframes. " : "") +
+                "Detected " + res.count + " beat" + (res.count === 1 ? "" : "s") +
                 (res.tempo ? " (about " + Math.round(res.tempo.bpm) + " BPM)" : "") +
-                ". Hover the beat summary for the list, or click Create Markers.", "ok");
+                ". Hover the beat summary for the list, or click Create Markers.";
+            var ampWarnings = autoRead ? state.amplitude.warnings : [];
+            if (ampWarnings.length > 0) {
+                setStatus(done + " Amplitude warning: " + ampWarnings[0] +
+                    (ampWarnings.length > 1 ? " (+" + (ampWarnings.length - 1) + " more - hover for details)" : ""), "warn");
+                c.status.helpTip = done + "\n\n" + ampWarnings.join("\n\n");
+            } else {
+                setStatus(done, "ok");
+            }
         }
 
         /** The Audio Amplitude layer the data was read from, re-resolved now (or null). */
@@ -620,7 +675,7 @@
         /** Detection results for `comp`, or null (status already set). */
         function beatsFor(comp, action) {
             if (!state.beats || !state.amplitude || state.amplitude.compId !== comp.id) {
-                setStatus("Detect beats first: Read Amplitude, then Detect Beats, then " + action + ".", "error");
+                setStatus("Detect beats first: click Detect Beats, then " + action + ".", "error");
                 return null;
             }
             // The beats came from this layer. If it is gone, the comp has
@@ -747,7 +802,8 @@
                     scale: c.targets.animScale.value === true,
                     opacity: c.targets.animOpacity.value === true,
                     position: c.targets.animPosition.value === true,
-                    intensity: c.intensity.value
+                    intensity: c.intensity.value,
+                    pulseOn: c.pulseOn.selection ? animation.PULSE_MODES[c.pulseOn.selection.index].key : "all"
                 });
             } catch (e) {
                 // Planning only reads, so nothing has been changed yet.
@@ -789,7 +845,8 @@
                 if (utils.indexOf(labels, plan.jobs[j].label) < 0) { labels.push(plan.jobs[j].label); }
             }
             var msg = "Added " + plural(out.pulses, "pulse") + " (" + plural(out.keys, "keyframe") + ") to " +
-                plural(out.layers, "layer") + ": " + labels.join(", ") + ".";
+                plural(out.layers, "layer") + ": " + labels.join(", ") +
+                (plan.pulseOn !== "all" ? " (" + plan.beatsUsed + " of " + res.count + " beats)" : "") + ".";
             var notes = animationNotes(plan, out);
             if (targets.excludedAmplitude) { notes.push("The Audio Amplitude layer was left out."); }
             if (notes.length > 0) {
@@ -868,6 +925,7 @@
 
         c.refreshBtn.onClick = guard("Refresh", function () { refresh(false); });
         c.useSelectedBtn.onClick = guard("Use Selected", useSelected);
+        c.convertBtn.onClick = guard("Convert Audio", convertAudio);
         c.howToBtn.onClick = guard("How to", showHowTo);
         c.readBtn.onClick = guard("Read Amplitude", readAmplitude);
         c.detectBtn.onClick = guard("Detect Beats", detectBeats);
@@ -901,7 +959,8 @@
             actions: {
                 refresh: function () { refresh(false); },
                 useSelected: useSelected,
-                readAmplitude: readAmplitude,
+                readAmplitude: function () { return readAmplitude(); },
+                convertAudio: convertAudio,
                 detectBeats: detectBeats,
                 createMarkers: createMarkers,
                 clearMarkers: clearMarkers,

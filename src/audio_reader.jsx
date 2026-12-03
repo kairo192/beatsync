@@ -216,6 +216,104 @@
         return names;
     };
 
+    /* ------------------------------------------------------------------ */
+    /* Running Convert Audio to Keyframes                                  */
+    /* ------------------------------------------------------------------ */
+
+    /**
+     * English name of After Effects' own command. app.findMenuCommandId()
+     * matches the menu text, so in localized versions it is not found and
+     * the user is sent to the menu instead.
+     */
+    reader.CONVERT_COMMAND_NAME = "Convert Audio to Keyframes";
+
+    /** The command id, or 0 when it cannot be found. */
+    reader.findConvertCommand = function () {
+        try {
+            var id = app.findMenuCommandId(reader.CONVERT_COMMAND_NAME);
+            return (typeof id === "number" && id > 0) ? id : 0;
+        } catch (e) {
+            return 0;
+        }
+    };
+
+    /** Snapshot used to recognise the layer a command adds. */
+    function layerSnapshot(comp) {
+        var snap = { ids: {}, names: {} };
+        for (var i = 1; i <= comp.numLayers; i++) {
+            var layer = comp.layer(i);
+            var d = utils.describeLayer(layer);
+            if (d.id !== null && d.id !== undefined) { snap.ids["_" + d.id] = true; }
+            snap.names["_" + d.name] = (snap.names["_" + d.name] || 0) + 1;
+        }
+        return snap;
+    }
+
+    /**
+     * Runs After Effects' Convert Audio to Keyframes on `comp`, which must be
+     * the active composition (the command works on the active one), and
+     * returns the Audio Amplitude layer it created.
+     *
+     * Returns { ok: true, layer } or { ok: false, error, manual }.
+     * `manual` is true when the user should run the command from the menu.
+     * The command runs inside a BeatSync undo group (one undo step); the checks
+     * before it change nothing.
+     */
+    reader.runConvertAudio = function (comp) {
+        var manualHint = " Run it from the menu instead: Animation > Keyframe Assistant > Convert Audio to Keyframes.";
+        if (!utils.isValidRef(comp)) { return { ok: false, error: "No composition.", manual: false }; }
+        if (reader.listAudioLayerNames(comp).length === 0) {
+            return {
+                ok: false, manual: false,
+                error: "\"" + comp.name + "\" has no layers with audio. Add your music first."
+            };
+        }
+        var active = utils.getActiveComp().comp;
+        if (!active || active.id !== comp.id) {
+            return {
+                ok: false, manual: false,
+                error: "Convert Audio to Keyframes works on the active composition. Click in the Timeline " +
+                    "of \"" + comp.name + "\" and try again."
+            };
+        }
+        var id = reader.findConvertCommand();
+        if (!id) {
+            return {
+                ok: false, manual: true,
+                error: "BeatSync could not find the Convert Audio to Keyframes command (its name differs in " +
+                    "localized versions of After Effects)." + manualHint
+            };
+        }
+
+        var before = layerSnapshot(comp);
+        try {
+            utils.withUndo("Convert Audio to Keyframes", function () { app.executeCommand(id); });
+        } catch (e) {
+            return { ok: false, manual: true, error: "Convert Audio to Keyframes failed: " + utils.errorMessage(e) + "." + manualHint };
+        }
+
+        // The new layer is an amplitude layer that was not there before: by
+        // Layer.id where available. Without ids (older AE), indices shift,
+        // so take the topmost amplitude layer whose name now occurs more
+        // often; this assumes the command adds its layer above the others
+        // (docs/TESTING.md lists it as an assumption to confirm).
+        var after = layerSnapshot(comp);
+        for (var i = 1; i <= comp.numLayers; i++) {
+            var layer = comp.layer(i);
+            var d = utils.describeLayer(layer);
+            var isNew = (d.id !== null && d.id !== undefined) ? !before.ids["_" + d.id] :
+                after.names["_" + d.name] > (before.names["_" + d.name] || 0);
+            if (isNew && reader.isAmplitudeLayer(layer)) {
+                return { ok: true, layer: layer };
+            }
+        }
+        return {
+            ok: false, manual: true,
+            error: "After Effects did not create a new Audio Amplitude layer. Select your audio layer in the " +
+                "Timeline and try again." + manualHint
+        };
+    };
+
     /**
      * Explains, in user terms, why a layer cannot be used as amplitude source.
      * Returns null if the layer is usable.

@@ -106,6 +106,37 @@ describe("animation: timing", () => {
     });
 });
 
+describe("animation: beat selection", () => {
+    const B = [0.2, 1, 0.5, 0.9, 0.1, 0.6].map((st, i) => ({ time: i, strength: st }));
+    const t = (list) => Array.from(list).map((b) => b.time);
+
+    test("every beat, every 2nd and every 4th count from the first beat", () => {
+        const { e } = setup();
+        assert.deepStrictEqual(t(e.selectBeats(B, "all")), [0, 1, 2, 3, 4, 5]);
+        assert.deepStrictEqual(t(e.selectBeats(B, "every2")), [0, 2, 4]);
+        assert.deepStrictEqual(t(e.selectBeats(B, "every4")), [0, 4]);
+        assert.deepStrictEqual(t(e.selectBeats(B.slice().reverse(), "every2")), [0, 2, 4], "time order first");
+    });
+
+    test("strongest half keeps beats at or above the median strength", () => {
+        const { e } = setup();
+        assert.deepStrictEqual(t(e.selectBeats(B, "strong")), [1, 3, 5]);
+        const ties = [0.5, 0.5, 0.5].map((st, i) => ({ time: i, strength: st }));
+        assert.strictEqual(e.selectBeats(ties, "strong").length, 3);
+    });
+
+    test("unknown modes mean every beat; the plan reports what was used", () => {
+        const ctx = setup();
+        assert.strictEqual(ctx.e.normalizeOptions({ pulseOn: "bogus" }).pulseOn, "all");
+        const layer = addLayer(ctx);
+        const plan = ctx.e.plan(ctx.comp, [layer], beatsAt([1, 2, 3, 4]), { scale: true, intensity: 50, pulseOn: "every2" });
+        assert.strictEqual(plan.beatsUsed, 2);
+        assert.strictEqual(plan.pulses, 2);
+        // Sparser beats leave room for the full release.
+        close(plan.jobs[0].times[2], 1 + 6 * FD, "release");
+    });
+});
+
 describe("animation: validation", () => {
     test("rejects missing targets, zero intensity, missing beats or layers", () => {
         const ctx = setup();

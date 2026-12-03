@@ -300,6 +300,16 @@ function createApp() {
         settings: createSettings(),
         undoDepth: 0,
         undoGroups: [],
+        // Menu commands: name -> id. Tests register behaviour in commandHandlers.
+        menuCommands: { "Convert Audio to Keyframes": 5015 },
+        commandHandlers: {},
+        executedCommands: [],
+        findMenuCommandId(name) { return this.menuCommands[name] || 0; },
+        executeCommand(id) {
+            this.executedCommands.push(id);
+            const handler = this.commandHandlers[id];
+            if (handler) { handler(this); }
+        },
         beginUndoGroup(name) { this.undoDepth++; this.undoGroups.push(name); },
         endUndoGroup() { this.undoDepth--; }
     };

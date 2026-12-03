@@ -59,6 +59,53 @@
     engine.MIN_STRENGTH_FACTOR = 0.4;
     engine.MIN_GAP_FRAMES = 2;         // beats closer than this cannot hold a full pulse
 
+    /** Which beats get a pulse. Keys are stored in preferences; keep them stable. */
+    engine.PULSE_MODES = [
+        { key: "all", label: "Every beat" },
+        { key: "every2", label: "Every 2nd beat" },
+        { key: "every4", label: "Every 4th beat" },
+        { key: "strong", label: "Strongest half" }
+    ];
+
+    function isPulseMode(key) {
+        for (var i = 0; i < engine.PULSE_MODES.length; i++) {
+            if (engine.PULSE_MODES[i].key === key) { return true; }
+        }
+        return false;
+    }
+
+    /**
+     * The beats to pulse on, in time order. Every Nth counts from the first
+     * beat. "strong" keeps beats at or above the median strength, so about
+     * half of them (more when strengths tie).
+     */
+    engine.selectBeats = function (beats, mode) {
+        var sorted = [];
+        for (var i = 0; i < beats.length; i++) { sorted.push(beats[i]); }
+        sorted.sort(function (a, b) { return a.time - b.time; });
+        if (mode === "every2" || mode === "every4") {
+            var step = mode === "every2" ? 2 : 4;
+            var picked = [];
+            for (var k = 0; k < sorted.length; k += step) { picked.push(sorted[k]); }
+            return picked;
+        }
+        if (mode === "strong") {
+            var strengths = [];
+            for (var j = 0; j < sorted.length; j++) {
+                strengths.push(utils.isFiniteNumber(sorted[j].strength) ? sorted[j].strength : 1);
+            }
+            var ordered = strengths.slice(0).sort(function (a, b) { return a - b; });
+            var mid = Math.floor(ordered.length / 2);
+            var median = ordered.length % 2 ? ordered[mid] : (ordered[mid - 1] + ordered[mid]) / 2;
+            var strong = [];
+            for (var m = 0; m < sorted.length; m++) {
+                if (strengths[m] >= median) { strong.push(sorted[m]); }
+            }
+            return strong;
+        }
+        return sorted;
+    };
+
     /** Maps beat strength (0-1) to the pulse factor (0.4-1). */
     engine.strengthFactor = function (strength) {
         if (!utils.isFiniteNumber(strength)) { return 1; }
@@ -72,7 +119,8 @@
             scale: src.scale === true,
             opacity: src.opacity === true,
             position: src.position === true,
-            intensity: utils.isFiniteNumber(n) ? utils.clamp(n, 0, 100) : 0
+            intensity: utils.isFiniteNumber(n) ? utils.clamp(n, 0, 100) : 0,
+            pulseOn: isPulseMode(src.pulseOn) ? src.pulseOn : "all"
         };
     };
 
@@ -288,7 +336,7 @@
      *
      * layers:  Layer objects to animate (the panel passes the selection).
      * beats:   beatDetector.detect().beats
-     * options: { scale, opacity, position, intensity (0-100) }
+     * options: { scale, opacity, position, intensity (0-100), pulseOn (PULSE_MODES key) }
      *
      * Returns { ok, jobs, skippedLayers: [{name, reason}], notes: [text],
      *           pulses, keys, propsWithKeys, outside, tooClose, collisions }
@@ -315,10 +363,12 @@
         if (!layers || layers.length === 0) {
             return { ok: false, error: "Select the layers to animate in the Timeline." };
         }
+        var chosen = engine.selectBeats(beats, opts.pulseOn);
 
         var res = {
             ok: true, jobs: [], skippedLayers: [], notes: [],
-            pulses: 0, keys: 0, propsWithKeys: 0, outside: 0, tooClose: 0, collisions: 0
+            pulses: 0, keys: 0, propsWithKeys: 0, outside: 0, tooClose: 0, collisions: 0,
+            beatsUsed: chosen.length, pulseOn: opts.pulseOn
         };
         for (var i = 0; i < layers.length; i++) {
             var layer = layers[i];
@@ -342,7 +392,7 @@
                 continue;
             }
 
-            var sched = engine.schedule(comp, beats, layer.inPoint, layer.outPoint);
+            var sched = engine.schedule(comp, chosen, layer.inPoint, layer.outPoint);
             res.outside = Math.max(res.outside, sched.outside);
             res.tooClose = Math.max(res.tooClose, sched.tooClose);
             if (sched.pulses.length === 0) {

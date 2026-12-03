@@ -1,6 +1,6 @@
 # BeatSync User Guide
 
-> Version 0.5.0 (development preview). BeatSync has not yet been tested
+> Version 0.6.0 (development preview). BeatSync has not yet been tested
 > inside After Effects. See the README for the current status.
 
 ## How BeatSync works
@@ -18,6 +18,16 @@ audio layer --(Convert Audio to Keyframes)--> "Audio Amplitude" layer
 ```
 
 ## 1. Create amplitude keyframes
+
+**Quickest:** add your music to the composition, select the audio layer
+and click **Convert Audio** in the panel. BeatSync runs After Effects' own
+Convert Audio to Keyframes command, then chooses and reads the new
+**Audio Amplitude** layer for you. It is one undo step. The command covers
+the composition's work area.
+
+**Convert Audio** looks the command up by its English menu name. In
+localized versions of After Effects it may not be found. The panel then
+tells you to use the menu instead:
 
 1. Open your composition and add the music (or a video with sound).
 2. Select the audio layer in the Timeline.
@@ -59,8 +69,9 @@ the right slider effect to `Both Channels`.
 
 ## 3. Read the amplitude
 
-Click **Read Amplitude**. BeatSync reads every Both Channels keyframe and
-shows:
+Click **Read Amplitude**. (You can skip this: **Detect Beats** reads the
+chosen layer itself when needed, and **Convert Audio** reads the layer it
+creates.) BeatSync reads every Both Channels keyframe and shows:
 
 - the number of keyframes and the time range they cover,
 - the lowest and highest amplitude values,
@@ -84,8 +95,8 @@ Hover over the status line to see every warning in full.
 
 ## 4. Detect beats
 
-Click **Detect Beats** after reading the amplitude. Detection works on the
-data already read and never modifies your project.
+Click **Detect Beats**. If the amplitude hasn't been read yet, BeatSync reads
+the chosen layer first. Detection never modifies your project.
 
 Not every keyframe is a beat: each keyframe is just one loudness sample per
 frame. BeatSync keeps only peaks that pass all of these tests:
@@ -151,8 +162,18 @@ so and changes nothing.
 1. Detect beats (sections 3-4).
 2. Select the layers to animate in the Timeline. Several layers at once are
    fine.
-3. Tick **Scale**, **Opacity** and/or **Position**, set **Intensity**, and
-   click **Generate Animation**.
+3. Tick **Scale**, **Opacity** and/or **Position**, choose **Pulse on**,
+   set **Intensity**, and click **Generate Animation**.
+
+**Pulse on** chooses which beats get a pulse:
+
+| Option | Pulses on |
+|--------|-----------|
+| Every beat | all detected beats |
+| Every 2nd beat / Every 4th beat | the 1st, 3rd, 5th... (or 1st, 5th, 9th...) detected beat |
+| Strongest half | beats at least as loud as the median beat |
+
+Markers always mark every detected beat.
 
 Each beat becomes a short pulse: the property jumps on the beat frame
 (1-frame attack) and returns within up to 6 frames, always before the next

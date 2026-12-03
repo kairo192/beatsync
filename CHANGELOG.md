@@ -4,6 +4,24 @@ All notable changes to BeatSync are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.6.0] - Unreleased (development preview)
+
+Workflow improvements. Not yet run in Adobe After Effects.
+
+### Added
+- **Convert Audio** button: runs After Effects' own Convert Audio to
+  Keyframes command (found by its English menu name) on the active comp,
+  inside one undo group. Then it chooses and reads the new Audio Amplitude
+  layer, recognised by `Layer.id`, or by name in older versions. If the
+  command can't be found (localized AE), creates nothing, or fails, the
+  panel points to the menu path.
+- **Pulse on** (Animation): every beat, every 2nd, every 4th, or the
+  strongest half. Persisted. The status line says how many beats were used.
+
+### Changed
+- **Detect Beats** reads the chosen amplitude layer first when it hasn't
+  been read, and keeps any amplitude warnings visible.
+
 ## [0.5.0] - Unreleased (development preview)
 
 Stage 6. Not yet run in Adobe After Effects.

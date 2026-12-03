@@ -112,6 +112,17 @@ separated position dimensions.
 - [ ] Performance: 4-minute track, 5 layers, all three properties: record the time. Also with one layer that already has keyframes (slower path).
 - [ ] Comp with Start Timecode 01:00:00:00 and a comp at 23.976 / 29.97 fps: peaks on the beat frames.
 
+### Workflow additions (0.6.0)
+
+- [ ] **Convert Audio** with the song layer selected: After Effects' own command runs, the new Audio Amplitude layer is chosen and read. One undo step removes the layer.
+- [ ] **Convert Audio** with no layer selected: record what After Effects does (converts all audio, or nothing). If it does nothing, the panel must say so.
+- [ ] Convert twice: the second, newer layer is chosen (check its index in the dropdown).
+- [ ] Click Convert Audio right after clicking in the panel (the Timeline isn't focused): does the command still run? Record it.
+- [ ] Long song (3-4 min): the panel shows "Running Convert Audio..." and waits until the command finishes.
+- [ ] Localized AE: the panel explains the menu path instead of failing silently.
+- [ ] Detect Beats without Read Amplitude: reads, then detects.
+- [ ] Pulse on: Every 2nd beat gives half the pulses; Strongest half pulses only on the louder hits.
+
 ### Stage 6: packaging and tools
 
 - [ ] `npm run package`, unzip `dist/BeatSync-<version>.zip` on Windows and on macOS, copy its `ScriptUI Panels` contents as `INSTALL.txt` says: **Window > BeatSync.jsx** opens the panel.
@@ -157,3 +168,8 @@ haven't been observed in the application yet:
 11. `confirm(message, noAsDefault, title)` works from a docked panel.
 12. `Layer.hasVideo` is false for audio-only layers. Cameras and lights may
     not have it, and they have no Scale or Opacity.
+13. `app.findMenuCommandId("Convert Audio to Keyframes")` finds the command
+    in English AE. `app.executeCommand()` runs it synchronously on the
+    active comp, even when the click came from the panel.
+14. Without `Layer.id`, the command's new layer is placed above existing
+    layers of the same name (BeatSync picks the topmost).

@@ -9,7 +9,7 @@ After Effects already produces with
 *Both Channels* slider keyframes, and analyses those values. If that data is
 missing, BeatSync tells you how to create it. It never makes it up.
 
-> **Status: development preview (v0.5.0). Not ready for release.**
+> **Status: development preview (v0.6.0). Not ready for release.**
 > All six development stages are implemented: amplitude reading, beat
 > detection, timeline markers, scale/opacity/position pulse animation,
 > an error-handling review and simple packaging.

@@ -353,11 +353,29 @@ describe("ui: Detect Beats", () => {
         });
     });
 
-    test("without amplitude data it asks to read it first", () => {
+    test("without amplitude data it reads the chosen layer first", () => {
         const { c, ctl } = setup((comp, ae) => { comp.addLayer(ae.amplitudeLayer(keys())); });
         c.detectBtn.onClick();
+        assert.ok(ctl.state.amplitude && ctl.state.amplitude.ok);
+        assert.strictEqual(ctl.state.beats.count, 22);
+        assert.ok(/^Read 360 keyframes\. Detected 22 beats/.test(c.status.text), c.status.text);
+        assert.strictEqual(statusColor(c), GREEN);
+    });
+
+    test("auto-read keeps amplitude warnings visible", () => {
+        const { c } = setup((comp, ae) => {
+            comp.addLayer(ae.amplitudeLayer(keys(), { bothExtra: { expression: "value*2", expressionEnabled: true } }));
+        });
+        c.detectBtn.onClick();
+        assert.ok(/Detected 22 beats.*Amplitude warning: .*expression/.test(c.status.text), c.status.text);
+        assert.strictEqual(statusColor(c), AMBER);
+    });
+
+    test("without any amplitude layer it explains what to do", () => {
+        const { c, ctl } = setup();
+        c.detectBtn.onClick();
         assert.strictEqual(ctl.state.beats, null);
-        assert.ok(/Read the amplitude data first/.test(c.status.text), c.status.text);
+        assert.ok(/Choose an Audio Amplitude layer first, or click Convert Audio/.test(c.status.text), c.status.text);
         assert.strictEqual(statusColor(c), RED);
     });
 
@@ -627,6 +645,17 @@ describe("ui: Generate Animation", () => {
         assert.ok(/to 1 layer: Opacity, Position/.test(c.status.text), c.status.text);
     });
 
+    test("Pulse on: every 2nd beat, persisted", () => {
+        const { c, env, logo } = animPanel();
+        assert.strictEqual(c.pulseOn.selection.text, "Every beat");
+        c.pulseOn.selection = 1;
+        assert.strictEqual(env.app.settings.store["BeatSync/pulseOn"], "every2");
+        c.generateBtn.onClick();
+        const peaks = logo.tp("ADBE Scale").keys.filter((k) => k.value[0] > 100.0001);
+        assert.strictEqual(peaks.length, 11);
+        assert.ok(/Added 11 pulses .* \(11 of 22 beats\)\./.test(c.status.text), c.status.text);
+    });
+
     test("the amplitude layer is left out of a mixed selection", () => {
         const { c, amp, logo } = animPanel();
         amp.selected = true;
@@ -769,6 +798,100 @@ describe("ui: stale state guards", () => {
         assert.ok(/Could not prepare the animation: cannot read\. Nothing was changed\./.test(c.status.text),
             c.status.text);
         assert.strictEqual(env.app.undoGroups.length, 0);
+    });
+});
+
+describe("ui: Convert Audio", () => {
+    const CMD = 5015;
+    /** Comp with a song layer; executing the command adds an amplitude layer on top. */
+    function convertPanel(opts) {
+        const o = opts || {};
+        const r = setup((comp, ae) => {
+            comp.addLayer(new ae.Layer({ name: "Song.wav", hasAudio: true, selected: true }));
+            (o.existing || []).forEach((name) => comp.addLayer(ae.amplitudeLayer(keys().slice(0, 50), { layerName: name })));
+        });
+        r.env.app.commandHandlers[CMD] = o.handler || ((app) => {
+            const created = r.comp.addLayer(r.ae.amplitudeLayer(keys()), true);
+            if (o.noIds) { r.comp._layers.forEach((l) => { l.id = null; }); }
+            return created;
+        });
+        r.env.app.undoGroups.length = 0;
+        return r;
+    }
+
+    test("runs the native command, then chooses and reads the new layer", () => {
+        const { c, ctl, env } = convertPanel();
+        c.convertBtn.onClick();
+        assert.deepStrictEqual(env.app.executedCommands, [CMD]);
+        assert.deepStrictEqual(env.app.undoGroups, ["BeatSync: Convert Audio to Keyframes"]);
+        assert.strictEqual(env.app.undoDepth, 0);
+        assert.strictEqual(ctl.state.amplitude.count, 360);
+        assert.strictEqual(c.layerList.selection.text, "#1  Audio Amplitude");
+        assert.ok(/^Created "Audio Amplitude" with Convert Audio to Keyframes\. Read 360 keyframes/.test(c.status.text),
+            c.status.text);
+        c.detectBtn.onClick();
+        assert.strictEqual(ctl.state.beats.count, 22);
+    });
+
+    test("picks the new layer when older amplitude layers exist", () => {
+        const { c, ctl } = convertPanel({ existing: ["Audio Amplitude", "Audio Amplitude"] });
+        c.convertBtn.onClick();
+        assert.strictEqual(ctl.state.amplitude.count, 360, "the 50-key layers are the old ones");
+    });
+
+    test("without layer ids it takes the topmost new layer of that name", () => {
+        const { c, ctl } = convertPanel({ existing: ["Audio Amplitude"], noIds: true });
+        c.convertBtn.onClick();
+        assert.strictEqual(ctl.state.amplitude.count, 360);
+    });
+
+    test("without layer ids, a new layer below an older one is still found by name", () => {
+        const r = convertPanel({ existing: ["Kick Amp"], noIds: true, handler: () => {} });
+        r.env.app.commandHandlers[CMD] = () => {
+            r.comp.addLayer(r.ae.amplitudeLayer(keys()), false);
+            r.comp._layers.forEach((l) => { l.id = null; });
+        };
+        r.c.convertBtn.onClick();
+        assert.strictEqual(r.ctl.state.amplitude.count, 360);
+        assert.strictEqual(r.ctl.state.amplitude.layerName, "Audio Amplitude");
+    });
+
+    test("command not found (localized AE): explains the menu path, runs nothing", () => {
+        const { c, env } = convertPanel();
+        env.app.menuCommands = {};
+        c.convertBtn.onClick();
+        assert.deepStrictEqual(env.app.executedCommands, []);
+        assert.ok(/could not find the Convert Audio to Keyframes command/.test(c.status.text), c.status.text);
+        assert.ok(/Animation > Keyframe Assistant > Convert Audio to Keyframes/.test(c.status.text));
+        assert.strictEqual(statusColor(c), AMBER);
+        assert.strictEqual(env.app.undoGroups.length, 0);
+    });
+
+    test("no audio in the comp: error, nothing run", () => {
+        const { c, env } = setup();
+        c.convertBtn.onClick();
+        assert.ok(/has no layers with audio/.test(c.status.text), c.status.text);
+        assert.strictEqual(statusColor(c), RED);
+        assert.deepStrictEqual(env.app.executedCommands, []);
+    });
+
+    test("the comp must be active", () => {
+        const { c, env } = convertPanel();
+        env.app.project.activeItem = null;
+        c.convertBtn.onClick();
+        assert.ok(/works on the active composition/.test(c.status.text), c.status.text);
+        assert.deepStrictEqual(env.app.executedCommands, []);
+    });
+
+    test("command that creates nothing, or throws, is reported", () => {
+        let r = convertPanel({ handler: () => {} });
+        r.c.convertBtn.onClick();
+        assert.ok(/did not create a new Audio Amplitude layer/.test(r.c.status.text), r.c.status.text);
+        assert.strictEqual(r.ctl.state.amplitude, null);
+        r = convertPanel({ handler: () => { throw new Error("no work area"); } });
+        r.c.convertBtn.onClick();
+        assert.ok(/Convert Audio to Keyframes failed: no work area/.test(r.c.status.text), r.c.status.text);
+        assert.strictEqual(r.env.app.undoDepth, 0);
     });
 });
 

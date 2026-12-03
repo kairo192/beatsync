@@ -1,6 +1,6 @@
 # Installing BeatSync
 
-> BeatSync 0.5.0 is a development preview. It has not yet been verified in
+> BeatSync 0.6.0 is a development preview. It has not yet been verified in
 > any After Effects version. Please report what you find (see
 > [TESTING.md](TESTING.md)).
 
