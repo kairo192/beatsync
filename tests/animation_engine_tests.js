@@ -88,6 +88,14 @@ describe("animation: timing", () => {
         assert.deepStrictEqual(Array.from(s.pulses).map((p) => p.peak), [1, 1.5]);
     });
 
+    test("unsorted beats are handled in time order", () => {
+        const ctx = setup();
+        const s = ctx.e.schedule(ctx.comp, [{ time: 2, strength: 0 }, { time: 1, strength: 1 }], 0, 1000);
+        assert.deepStrictEqual(Array.from(s.pulses).map((p) => p.peak), [1, 2]);
+        close(s.pulses[0].factor, 1, "strength follows its beat");
+        close(s.pulses[0].release, 1 + 6 * FD, "release");
+    });
+
     test("beat strength maps to 40-100% of the pulse", () => {
         const { e } = setup();
         close(e.strengthFactor(0), 0.4);

@@ -702,6 +702,76 @@ describe("ui: Generate Animation", () => {
     });
 });
 
+describe("ui: stale state guards", () => {
+    function detected() {
+        const r = setup((comp, ae) => {
+            comp.addLayer(ae.amplitudeLayer(keys()));
+            comp.addLayer(new ae.Layer({ name: "Logo", selected: true }));
+        });
+        r.c.readBtn.onClick();
+        r.c.detectBtn.onClick();
+        r.env.app.undoGroups.length = 0;
+        return r;
+    }
+
+    test("another comp with the same id (e.g. another project) is not mistaken for this one", () => {
+        const { c, ctl, env, ae, comp } = detected();
+        const impostor = env.app.project.addItem(new ae.CompItem({ name: "Other Project Comp", id: comp.id }));
+        env.app.project.activeItem = impostor;
+        c.createMarkersBtn.onClick();
+        assert.ok(/active composition is now "Other Project Comp"/.test(c.status.text), c.status.text);
+        assert.strictEqual(impostor.markerProperty.numKeys, 0);
+        assert.strictEqual(ctl.state.compName, "Other Project Comp");
+        // Its layers don't include the amplitude layer, so the old beats are unusable.
+        c.createMarkersBtn.onClick();
+        assert.strictEqual(impostor.markerProperty.numKeys, 0);
+    });
+
+    test("renaming the comp only asks for another click", () => {
+        const { c, comp } = detected();
+        comp.name = "Renamed";
+        c.createMarkersBtn.onClick();
+        assert.strictEqual(comp.markerProperty.numKeys, 0);
+        c.createMarkersBtn.onClick();
+        assert.strictEqual(comp.markerProperty.numKeys, 22);
+    });
+
+    test("amplitude layer deleted after detection: no markers, no animation", () => {
+        const { c, ctl, comp, env } = detected();
+        comp.removeLayer(comp.layer(1));
+        c.createMarkersBtn.onClick();
+        assert.ok(/no longer in this composition/.test(c.status.text), c.status.text);
+        assert.strictEqual(ctl.state.beats, null);
+        c.generateBtn.onClick();
+        assert.ok(/Detect beats first/.test(c.status.text), c.status.text);
+        assert.strictEqual(comp.markerProperty.numKeys, 0);
+        assert.strictEqual(env.app.undoGroups.length, 0);
+    });
+
+    test("without layer ids, a reordered amplitude layer is still left out", () => {
+        const { c, comp } = detected();
+        const amp = comp.layer(1);
+        const logo = comp.layer(2);
+        amp.id = null;
+        logo.id = null;
+        comp.moveLayer(amp, 2);
+        amp.selected = true;
+        c.generateBtn.onClick();
+        assert.strictEqual(amp.tp("ADBE Scale").numKeys, 0);
+        assert.ok(logo.tp("ADBE Scale").numKeys > 0, c.status.text);
+    });
+
+    test("an error while planning says nothing was changed", () => {
+        const { c, env } = detected();
+        const logo = env.app.project.activeItem.layer(2);
+        logo.tp("ADBE Scale").valueAtTime = () => { throw new Error("cannot read"); };
+        c.generateBtn.onClick();
+        assert.ok(/Could not prepare the animation: cannot read\. Nothing was changed\./.test(c.status.text),
+            c.status.text);
+        assert.strictEqual(env.app.undoGroups.length, 0);
+    });
+});
+
 describe("ui: parameter controls", () => {
     test("typed values are clamped, persisted and synced to the slider", () => {
         const { c, env } = setup();

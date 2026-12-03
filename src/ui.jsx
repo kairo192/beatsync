@@ -218,6 +218,7 @@
         var c = {};
         var state = {
             compId: null,
+            compName: null,      // with compId: detects a different project reusing the same item id
             layers: [],          // descriptors shown in the layer dropdown
             amplitude: null,     // last successful audioReader.read() result
             beats: null,         // last successful beatDetector.detect() result (for state.amplitude)
@@ -406,6 +407,7 @@
             var res = utils.getActiveComp();
             if (!res.comp) {
                 state.compId = null;
+                state.compName = null;
                 showComp(null);
                 populateLayers([], null);
                 clearAmplitude();
@@ -419,6 +421,7 @@
                 previous = null;
             }
             state.compId = comp.id;
+            state.compName = comp.name;
             showComp(comp);
 
             // Descriptors go stale when layers move. Re-resolve the previous
@@ -461,7 +464,7 @@
          */
         function ensureComp() {
             var res = utils.getActiveComp();
-            if (res.comp && res.comp.id !== state.compId) {
+            if (res.comp && (res.comp.id !== state.compId || res.comp.name !== state.compName)) {
                 refresh(true);
                 setStatus("The active composition is now \"" + res.comp.name + "\". The panel was " +
                     "refreshed: check the amplitude layer and try again.", "warn");
@@ -470,7 +473,7 @@
             if (res.comp) { return res.comp; }
             if (state.compId !== null) {
                 var comp = utils.findCompById(state.compId);
-                if (comp) { return comp; }
+                if (comp && comp.name === state.compName) { return comp; }
             }
             refresh(true);
             setStatus(res.error, "error");
@@ -609,10 +612,23 @@
                 ". Hover the beat summary for the list, or click Create Markers.", "ok");
         }
 
+        /** The Audio Amplitude layer the data was read from, re-resolved now (or null). */
+        function amplitudeLayerNow(comp) {
+            return state.amplitude ? utils.resolveLayer(comp, state.amplitude.layer) : null;
+        }
+
         /** Detection results for `comp`, or null (status already set). */
         function beatsFor(comp, action) {
             if (!state.beats || !state.amplitude || state.amplitude.compId !== comp.id) {
                 setStatus("Detect beats first: Read Amplitude, then Detect Beats, then " + action + ".", "error");
+                return null;
+            }
+            // The beats came from this layer. If it is gone, the comp has
+            // changed underneath the panel (deleted layer, other project).
+            if (!amplitudeLayerNow(comp)) {
+                clearAmplitude();
+                setStatus("The Audio Amplitude layer used for detection is no longer in this composition. " +
+                    "Choose it again, Read Amplitude and Detect Beats.", "error");
                 return null;
             }
             if (state.beats.count === 0) {
@@ -677,8 +693,10 @@
             var sel = [];
             try { sel = comp.selectedLayers || []; } catch (e) { sel = []; }
             var out = { layers: [], excludedAmplitude: false };
+            var amp = amplitudeLayerNow(comp);
+            var ampDesc = amp ? utils.describeLayer(amp) : null;
             for (var k = 0; k < sel.length; k++) {
-                if (state.amplitude && sameLayer(utils.describeLayer(sel[k]), state.amplitude.layer)) {
+                if (ampDesc && sameLayer(utils.describeLayer(sel[k]), ampDesc)) {
                     out.excludedAmplitude = true;
                     continue;
                 }
@@ -723,12 +741,20 @@
                     "Select the layers to animate in the Timeline, then click Generate Animation.", "error");
                 return;
             }
-            var plan = animation.plan(comp, targets.layers, res.beats, {
-                scale: c.targets.animScale.value === true,
-                opacity: c.targets.animOpacity.value === true,
-                position: c.targets.animPosition.value === true,
-                intensity: c.intensity.value
-            });
+            var plan;
+            try {
+                plan = animation.plan(comp, targets.layers, res.beats, {
+                    scale: c.targets.animScale.value === true,
+                    opacity: c.targets.animOpacity.value === true,
+                    position: c.targets.animPosition.value === true,
+                    intensity: c.intensity.value
+                });
+            } catch (e) {
+                // Planning only reads, so nothing has been changed yet.
+                setStatus("Could not prepare the animation: " + utils.errorMessage(e) +
+                    ". Nothing was changed.", "error");
+                return;
+            }
             if (!plan.ok) {
                 setStatus(plan.error, "error");
                 return;

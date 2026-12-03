@@ -100,15 +100,20 @@
         var out = { pulses: [], outside: 0, tooClose: 0 };
         var peaks = [];
         var factors = [];
-        for (var i = 0; i < beats.length; i++) {
-            var t = snap(beats[i].time, fd);
+        // The detector returns beats in time order; sort a copy anyway so
+        // release lengths can never be computed from a negative gap.
+        var sorted = [];
+        for (var c = 0; c < beats.length; c++) { sorted.push(beats[c]); }
+        sorted.sort(function (a, b) { return a.time - b.time; });
+        for (var i = 0; i < sorted.length; i++) {
+            var t = snap(sorted[i].time, fd);
             if (t < first - half || t > last + half) { out.outside++; continue; }
             if (peaks.length > 0 && t - peaks[peaks.length - 1] < engine.MIN_GAP_FRAMES * fd - half) {
                 out.tooClose++;
                 continue;
             }
             peaks.push(t);
-            factors.push(engine.strengthFactor(beats[i].strength));
+            factors.push(engine.strengthFactor(sorted[i].strength));
         }
         for (var k = 0; k < peaks.length; k++) {
             var peak = peaks[k];
