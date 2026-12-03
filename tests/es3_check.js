@@ -24,6 +24,8 @@ function listJsx() {
     const files = [path.join(ROOT, "BeatSync.jsx")];
     const src = path.join(ROOT, "src");
     fs.readdirSync(src).filter((f) => /\.jsx$/.test(f)).sort().forEach((f) => files.push(path.join(src, f)));
+    const tools = path.join(ROOT, "tools");
+    fs.readdirSync(tools).filter((f) => /\.jsx$/.test(f)).sort().forEach((f) => files.push(path.join(tools, f)));
     return files;
 }
 

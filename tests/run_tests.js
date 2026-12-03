@@ -21,6 +21,8 @@ require("./audio_reader_tests");
 require("./beat_detector_tests");
 require("./marker_manager_tests");
 require("./animation_engine_tests");
+require("./package_tests");
+require("./tools_tests");
 require("./ui_tests");
 const testsOk = harness.run();
 

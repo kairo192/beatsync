@@ -1,6 +1,6 @@
 # Installing BeatSync
 
-> BeatSync 0.4.0 is a development preview. It has not yet been verified in
+> BeatSync 0.5.0 is a development preview. It has not yet been verified in
 > any After Effects version. Please report what you find (see
 > [TESTING.md](TESTING.md)).
 
@@ -21,6 +21,12 @@ BeatSync has two parts:
 Writing there usually needs administrator rights.
 
 ## 2. Copy the files
+
+**From a release zip** (`BeatSync-<version>.zip`): unzip it and copy
+everything inside its `ScriptUI Panels` folder (`BeatSync.jsx` and the
+`BeatSync` folder) into the folder from step 1. Then continue with step 3.
+
+**From the repository:**
 
 Create this layout inside `ScriptUI Panels`:
 

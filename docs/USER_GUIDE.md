@@ -1,6 +1,6 @@
 # BeatSync User Guide
 
-> Version 0.4.0 (development preview). BeatSync has not yet been tested
+> Version 0.5.0 (development preview). BeatSync has not yet been tested
 > inside After Effects. See the README for the current status.
 
 ## How BeatSync works

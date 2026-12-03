@@ -6,7 +6,8 @@
   "scripts": {
     "test": "node tests/run_tests.js",
     "check:es3": "node tests/es3_check.js",
-    "generate:sample": "node tests/tools/generate_sample_data.js"
+    "generate:sample": "node tests/tools/generate_sample_data.js",
+    "package": "node tools/package.js"
   },
   "devDependencies": {
     "acorn": "8.15.0"

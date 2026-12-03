@@ -9,9 +9,10 @@ After Effects already produces with
 *Both Channels* slider keyframes, and analyses those values. If that data is
 missing, BeatSync tells you how to create it. It never makes it up.
 
-> **Status: development preview (v0.4.0). Not ready for release.**
-> The full workflow is implemented (stages 1-5): amplitude reading, beat
-> detection, timeline markers and scale/opacity/position pulse animation.
+> **Status: development preview (v0.5.0). Not ready for release.**
+> All six development stages are implemented: amplitude reading, beat
+> detection, timeline markers, scale/opacity/position pulse animation,
+> an error-handling review and simple packaging.
 > BeatSync has **not yet been run in Adobe After Effects**. All testing so far
 > uses mocks of the After Effects scripting API (see
 > [Testing](#testing)). No After Effects version is claimed as supported.
@@ -25,10 +26,18 @@ missing, BeatSync tells you how to create it. It never makes it up.
 | 3 | Beat (peak) detection | Implemented, tested on synthetic data and mocks only |
 | 4 | Timeline markers (create / clear generated) | Implemented, tested against mocks only |
 | 5 | Scale / opacity / position pulse animation | Implemented, tested against mocks only |
-| 6 | Error-handling review, packaging | Not started |
+| 6 | Error-handling review, packaging (zip, no installer) | Implemented, tested against mocks only |
 
 Every stage also needs to be checked inside After Effects using
 [docs/TESTING.md](docs/TESTING.md) before it counts as done.
+
+Still to do before any submission:
+
+- Run the in-application checklist on each After Effects version and OS
+  to be supported, and record the results.
+- Tune detection on real music (see [Developer tools](#developer-tools)).
+- A demo video, recorded in After Effects.
+- Choose a license.
 
 ## Requirements
 
@@ -67,10 +76,17 @@ tests/
   beat_detector_tests.js  |
   marker_manager_tests.js |
   animation_engine_tests.js
-  ui_tests.js             /
+  ui_tests.js             |
+  package_tests.js        |
+  tools_tests.js          /
   lib/                    Mocks and the test harness
+  fixtures/               Real-music fixtures (become regression tests)
   sample_amplitude_data.json   Synthetic amplitude fixture (120 BPM)
   tools/generate_sample_data.js
+tools/
+  package.js              Builds dist/BeatSync-<version>.zip (npm run package)
+  export_amplitude.jsx    AE dev script: saves amplitude keyframes as JSON
+  detect_file.js          Runs the detector on such a JSON file
 docs/
   INSTALLATION.md  USER_GUIDE.md  TESTING.md
 CHANGELOG.md
@@ -98,6 +114,32 @@ npm test
 The mocks follow the documented scripting API. They cannot prove how After
 Effects actually behaves. The manual checklist in
 [docs/TESTING.md](docs/TESTING.md) is required for that.
+
+## Packaging
+
+```
+npm run package
+```
+
+builds `dist/BeatSync-<version>/` and a zip of it: a `ScriptUI Panels`
+folder ready to copy into After Effects (launcher plus only the modules
+listed in `src/main.jsx`), the docs, and `INSTALL.txt`. It refuses to
+build if a module is missing or a source file is not ASCII. There is
+deliberately no installer yet.
+
+## Developer tools
+
+To tune and test beat detection on real music:
+
+1. In After Effects, select an Audio Amplitude layer and run
+   `tools/export_amplitude.jsx` (File > Scripts > Run Script File). It
+   saves the Both Channels keyframes as JSON. This needs the preference
+   *Allow Scripts to Write Files and Access Network*.
+2. `node tools/detect_file.js clip.json --list` runs the real detector on
+   it. Try `--sensitivity`, `--threshold`, `--minSpacing` and `--smoothing`.
+3. Put beat times checked by ear in the file's `expectedBeats` and move it
+   to `tests/fixtures/`. It then becomes a regression test
+   (see `tests/fixtures/README.md`).
 
 ## Engineering rules
 

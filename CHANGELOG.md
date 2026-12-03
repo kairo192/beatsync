@@ -4,6 +4,33 @@ All notable changes to BeatSync are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.5.0] - Unreleased (development preview)
+
+Stage 6. Not yet run in Adobe After Effects.
+
+### Added
+- `npm run package` (`tools/package.js`): builds `dist/BeatSync-<version>/`
+  and a zip with a ready-to-copy `ScriptUI Panels` folder, the docs and
+  `INSTALL.txt`. Ships only the modules `src/main.jsx` loads. Refuses
+  missing modules and non-ASCII sources. No installer.
+- `tools/export_amplitude.jsx`: developer script that saves an Audio
+  Amplitude layer's Both Channels keyframes as JSON (not packaged).
+- `tools/detect_file.js`: runs the real detector on such a file and scores
+  it against `expectedBeats`.
+- `tests/fixtures/`: real-music fixtures with checked `expectedBeats`
+  become regression tests automatically.
+
+### Fixed (error-handling review)
+- The panel identifies its composition by id and name. A comp in another
+  project that reuses the same item id is no longer mistaken for it.
+- Markers and animation check that the Audio Amplitude layer the beats came
+  from still exists.
+- The amplitude layer is excluded from animation by a freshly resolved
+  descriptor (matters in AE versions without `Layer.id`).
+- Errors while planning animation say that nothing was changed.
+- `animationEngine.schedule` no longer assumes beats are in time order.
+- The ES3 check also covers `tools/*.jsx`.
+
 ## [0.4.0] - Unreleased (development preview)
 
 Stage 5. Not yet run in Adobe After Effects.

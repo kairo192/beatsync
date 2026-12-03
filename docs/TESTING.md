@@ -112,6 +112,14 @@ separated position dimensions.
 - [ ] Performance: 4-minute track, 5 layers, all three properties: record the time. Also with one layer that already has keyframes (slower path).
 - [ ] Comp with Start Timecode 01:00:00:00 and a comp at 23.976 / 29.97 fps: peaks on the beat frames.
 
+### Stage 6: packaging and tools
+
+- [ ] `npm run package`, unzip `dist/BeatSync-<version>.zip` on Windows and on macOS, copy its `ScriptUI Panels` contents as `INSTALL.txt` says: **Window > BeatSync.jsx** opens the panel.
+- [ ] The zip extracts without warnings, and file names are intact on both systems.
+- [ ] Open a project, read and detect, then **File > Open Project** another one (or **New Project**) and click Create Markers: the panel refreshes or reports that the amplitude layer is gone. It never writes into the new project with old beats.
+- [ ] `tools/export_amplitude.jsx` with *Allow Scripts to Write Files* off: clear message. With it on: the JSON file opens in a text editor and `node tools/detect_file.js` reads it.
+- [ ] Export 3-4 contrasting real tracks, check their beats by ear, and add them to `tests/fixtures/` (see its README).
+
 ### Results
 
 | Date | Tester | AE version | OS | Stage | Result | Notes |
