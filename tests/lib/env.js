@@ -54,11 +54,14 @@ function createEnvironment(opts) {
     const o = opts || {};
     const app = ae.createApp();
     const alerts = [];
+    const confirms = [];
+    const confirmAnswers = []; // queued answers for confirm(); default true
     const files = makeFileClasses();
 
     const sandbox = {
         app,
         CompItem: ae.CompItem,
+        MarkerValue: ae.MarkerValue,
         Window: sui.Window,
         Panel: sui.Panel,
         ScriptUI: sui.ScriptUI,
@@ -66,6 +69,10 @@ function createEnvironment(opts) {
         File: files.File,
         Folder: files.Folder,
         alert(message, title) { alerts.push({ message: String(message), title }); },
+        confirm(message, noAsDefault, title) {
+            confirms.push({ message: String(message), title });
+            return confirmAnswers.length ? confirmAnswers.shift() : true;
+        },
         timeToCurrentFormat(t, fps) {
             const total = Math.round(t * fps);
             const f = total % Math.round(fps);
@@ -109,10 +116,12 @@ function createEnvironment(opts) {
         return fn.call(thisObj === undefined ? globalObj : thisObj);
     }
 
-    return { app, sandbox, context, global: globalObj, alerts, load, runScript, ae, sui };
+    return { app, sandbox, context, global: globalObj, alerts, confirms, confirmAnswers, load, runScript, ae, sui };
 }
 
 /** The module list in load order (mirrors BeatSync.MODULES in main.jsx). */
-const MODULES = ["utils.jsx", "audio_reader.jsx", "beat_detector.jsx", "ui.jsx"];
+const MODULES = [
+    "utils.jsx", "audio_reader.jsx", "beat_detector.jsx", "marker_manager.jsx", "ui.jsx"
+];
 
 module.exports = { createEnvironment, MODULES, ROOT, SRC };

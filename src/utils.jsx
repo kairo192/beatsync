@@ -21,8 +21,8 @@
     var BeatSync = g.BeatSync = g.BeatSync || {};
 
     BeatSync.NAME = "BeatSync";
-    BeatSync.VERSION = "0.2.0";
-    BeatSync.STAGE = "Development preview (stages 1-3: panel, amplitude reading, beat detection)";
+    BeatSync.VERSION = "0.3.0";
+    BeatSync.STAGE = "Development preview (stages 1-4: panel, amplitude reading, beat detection, markers)";
 
     var utils = BeatSync.utils = {};
 

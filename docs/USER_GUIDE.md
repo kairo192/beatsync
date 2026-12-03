@@ -1,9 +1,9 @@
 # BeatSync User Guide
 
-> Version 0.2.0 (development preview). This guide covers what works today:
-> choosing and reading amplitude data, and detecting beats. Markers and
-> animation are **not implemented yet**. Their controls are visible but
-> disabled.
+> Version 0.3.0 (development preview). This guide covers what works today:
+> choosing and reading amplitude data, detecting beats and creating beat
+> markers. Animation is **not implemented yet**. Its controls are visible
+> but disabled.
 
 ## How BeatSync works
 
@@ -15,7 +15,8 @@ Keyframes**. BeatSync reads that data and finds the beats in it.
 audio layer --(Convert Audio to Keyframes)--> "Audio Amplitude" layer
             --(BeatSync: Read Amplitude)-----> amplitude values per frame
             --(BeatSync: Detect Beats)-------> beat times
-            --> markers / pulse animation                        [stages 4-5]
+            --(BeatSync: Create Markers)------> composition markers
+            --> pulse animation                                  [stage 5]
 ```
 
 ## 1. Create amplitude keyframes
@@ -114,15 +115,43 @@ again to apply it. Your settings are remembered between sessions.
 - **Only the kick drum is wanted:** keep Sensitivity moderate and use a Min
   spacing slightly below the beat interval (e.g. 400 ms at 120 BPM).
 
-## 5. Markers and animation (coming next)
+## 5. Create beat markers
 
-These controls are visible but disabled until their stage is implemented
-and tested:
+Click **Create Markers** after detecting beats. BeatSync adds one
+composition marker per beat, on the nearest frame. Each marker's comment
+reads, for example, `BeatSync beat 3/22 | strength 87%`. Strength is how
+loud the beat is compared with the loudest beat.
 
-- **Create Markers** and **Clear Generated** (stage 4). Generated markers
-  will be tagged so that clearing them never touches your own markers.
-- **Scale / Opacity / Position**, **Intensity** and **Generate Animation**
-  (stage 5)
+- **Running it again** replaces the previous BeatSync markers, so you can
+  change the detection settings and try again without piling up markers.
+- **Your own markers are never removed or replaced.** If a beat falls on a
+  frame that already has one of your markers, that beat is skipped and the
+  status line says how many were skipped.
+- One click is one undo step: **Edit > Undo** removes all the markers
+  just created and restores the previous BeatSync markers.
+
+**Clear Generated** removes every BeatSync marker from the composition and
+keeps yours. It is one undo step too.
+
+### How BeatSync recognises its markers
+
+Each generated marker carries a hidden marker parameter
+(`BeatSync = generated`). A marker whose comment starts with
+`BeatSync beat <number>/<number>` also counts, as a fallback. So:
+
+- You can edit the comment of a BeatSync marker. It is still recognised.
+- Don't start the comment of your own markers with `BeatSync beat 1/...`,
+  or Clear Generated will treat them as BeatSync markers.
+- A marker you copy from a BeatSync marker counts as a BeatSync marker.
+
+Composition markers can be created by scripts in After Effects CC 2017 and
+later, according to Adobe's documentation. In older versions BeatSync says
+so and changes nothing.
+
+## 6. Animation (coming next)
+
+**Scale / Opacity / Position**, **Intensity** and **Generate Animation**
+are visible but disabled until stage 5 is implemented and tested.
 
 ## About box
 

@@ -34,7 +34,7 @@ track, and a second composition with no audio.
 - [ ] **File > Scripts > Install ScriptUI Panel...** with `BeatSync.jsx`: record which folder it copies to (application or per-user). The "could not find its program files" alert shows that path. Following INSTALLATION.md's note then makes the panel open. Update INSTALLATION.md with the confirmed folder.
 - [ ] With no project item open: the panel shows "No composition" and an amber message. No error dialogs.
 - [ ] **?** shows version, AE version and OS.
-- [ ] Disabled controls (detection sliders, Detect, Markers, animation checkboxes, Intensity, Generate) can't be used and their tooltips say why.
+- [ ] Disabled controls (animation checkboxes, Intensity, Generate) can't be used and their tooltips say why.
 - [ ] Move `BeatSync/src` away: launcher shows the "could not find its program files" alert. Restore it.
 
 ### Stage 2: amplitude reading
@@ -73,6 +73,22 @@ track, and a second composition with no audio.
 - [ ] Undo history: Detect Beats adds no undo steps.
 - [ ] Optional: export real amplitude data for test fixtures (planned dev tool) so detection can be regression-tested on real music.
 
+### Stage 4: markers
+
+- [ ] Create Markers before Detect Beats: red "Detect beats first".
+- [ ] After detection: one marker per beat. Spot-check 5 markers against the beat list (hover the beat summary): same times, on frame boundaries.
+- [ ] Marker comments read `BeatSync beat n/N | strength s%`. Duration is 0.
+- [ ] **Parameters persist:** after Create Markers, save the project, close and reopen it, then Clear Generated. All BeatSync markers go. (If parameters are dropped, the comment fallback should still remove them. Then edit one comment and check whether it is still removed: if not, parameters are not kept. Record the result.)
+- [ ] Undo history shows one "BeatSync: Create Beat Markers" step. **Edit > Undo** removes all new markers at once and brings back the previous BeatSync markers.
+- [ ] Add your own markers (at a beat frame, between beats, with and without comments). Create Markers: yours are unchanged and the skipped count matches the ones on beat frames. Clear Generated: only yours remain.
+- [ ] Create Markers twice: the count doesn't double.
+- [ ] Edit the comment of a BeatSync marker, Clear Generated: it is removed too.
+- [ ] Comp with Start Timecode 01:00:00:00: markers sit on the beats (not shifted by an hour).
+- [ ] Amplitude layer shifted in time, or a comp at a different frame rate than the amplitude data: markers land on frames and on the beats.
+- [ ] Clear Generated with no BeatSync markers: info message, no undo step added.
+- [ ] Performance: creating ~400 markers (3-4 minute track) takes acceptable time (record seconds).
+- [ ] Markers appear on the composition marker track, not on a layer.
+
 ### Results
 
 | Date | Tester | AE version | OS | Stage | Result | Notes |
@@ -94,3 +110,9 @@ haven't been observed in the application yet:
    `$.global` explicitly, so they don't depend on it).
 5. `Layer.id` exists only in recent AE versions. Older versions fall back to
    index + name matching.
+6. `CompItem.markerProperty` exists from AE 14.0 (CC 2017). Its
+   `setValueAtTime()` replaces a marker at the same time, and `removeKey()`
+   removes one marker.
+7. Marker parameters set with `MarkerValue.setParameters()` are kept on
+   composition markers and saved with the project. The comment pattern is a
+   fallback if not.

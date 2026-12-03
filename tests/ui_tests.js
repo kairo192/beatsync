@@ -63,7 +63,7 @@ describe("ui: panel construction", () => {
 
     test("features from later stages are visibly disabled, with a reason", () => {
         const { c } = setup();
-        [c.createMarkersBtn, c.clearMarkersBtn, c.generateBtn].forEach((b) => {
+        [c.generateBtn].forEach((b) => {
             assert.strictEqual(b.enabled, false, b.text);
             assert.ok(/Not available yet/.test(b.helpTip), b.text);
         });
@@ -134,9 +134,10 @@ describe("ui: composition and layer discovery", () => {
     });
 
     test("About shows version and that no AE version is verified yet", () => {
-        const { c, env } = setup();
+        const { c, env, BS } = setup();
         c.aboutBtn.onClick();
-        assert.ok(/0\.2\.0/.test(env.alerts[0].message));
+        assert.ok(env.alerts[0].message.indexOf(BS.VERSION) >= 0);
+        assert.ok(/^\d+\.\d+\.\d+$/.test(BS.VERSION));
         assert.ok(/Verified After Effects versions: none yet/.test(env.alerts[0].message));
     });
 });
@@ -439,6 +440,133 @@ describe("ui: Detect Beats", () => {
         const { c, env } = readyPanel();
         c.detectBtn.onClick();
         assert.strictEqual(env.app.undoGroups.length, 0);
+    });
+});
+
+describe("ui: markers", () => {
+    function detectedPanel(compOpts, extra) {
+        const r = setup((comp, ae) => {
+            comp.addLayer(ae.amplitudeLayer(keys()));
+            if (extra) { extra(comp, ae); }
+        });
+        r.c.readBtn.onClick();
+        r.c.detectBtn.onClick();
+        assert.strictEqual(r.ctl.state.beats.count, SAMPLE.expectedBeats.length);
+        r.env.app.undoGroups.length = 0;
+        return r;
+    }
+    function userMarker(comp, ae, time, comment) {
+        comp.markerProperty.setValueAtTime(time, new ae.MarkerValue(comment));
+    }
+
+    test("marker buttons are enabled with a description", () => {
+        const { c } = setup();
+        [c.createMarkersBtn, c.clearMarkersBtn].forEach((b) => {
+            assert.strictEqual(b.enabled, true, b.text);
+            assert.ok(/own markers/.test(b.helpTip), b.text);
+        });
+    });
+
+    test("Create Markers before detection asks to detect first, changes nothing", () => {
+        const { c, comp, env } = setup((cp, ae) => { cp.addLayer(ae.amplitudeLayer(keys())); });
+        c.createMarkersBtn.onClick();
+        assert.ok(/Detect beats first/.test(c.status.text), c.status.text);
+        assert.strictEqual(statusColor(c), RED);
+        assert.strictEqual(comp.markerProperty.numKeys, 0);
+        assert.strictEqual(env.app.undoGroups.length, 0);
+    });
+
+    test("creates one marker per beat in a single undo group", () => {
+        const { c, comp, env } = detectedPanel();
+        c.createMarkersBtn.onClick();
+        const prop = comp.markerProperty;
+        assert.strictEqual(prop.numKeys, SAMPLE.expectedBeats.length);
+        prop.keys.forEach((k, i) => {
+            assert.ok(Math.abs(k.time - SAMPLE.expectedBeats[i]) < 1e-9, k.time + " vs " + SAMPLE.expectedBeats[i]);
+            assert.ok(/^BeatSync beat \d+\/22 \| strength \d+%$/.test(k.value.comment), k.value.comment);
+        });
+        assert.deepStrictEqual(env.app.undoGroups, ["BeatSync: Create Beat Markers"]);
+        assert.strictEqual(env.app.undoDepth, 0);
+        assert.ok(/Created 22 beat markers in "Music Comp"/.test(c.status.text), c.status.text);
+        assert.strictEqual(statusColor(c), GREEN);
+    });
+
+    test("running twice replaces the previous markers", () => {
+        const { c, comp } = detectedPanel();
+        c.createMarkersBtn.onClick();
+        c.createMarkersBtn.onClick();
+        assert.strictEqual(comp.markerProperty.numKeys, 22);
+        assert.ok(/Replaced 22 previous BeatSync markers/.test(c.status.text), c.status.text);
+    });
+
+    test("a user marker on a beat frame is kept and reported", () => {
+        const { c, comp } = detectedPanel(null, (cp, ae) => {
+            userMarker(cp, ae, SAMPLE.expectedBeats[3], "Drop");
+            userMarker(cp, ae, 0.25, "Intro");
+        });
+        c.createMarkersBtn.onClick();
+        const comments = comp.markerProperty.keys.map((k) => k.value.comment);
+        assert.ok(comments.indexOf("Drop") >= 0 && comments.indexOf("Intro") >= 0);
+        assert.strictEqual(comp.markerProperty.numKeys, 23); // 21 beats + 2 user markers
+        assert.ok(/Created 21 beat markers/.test(c.status.text), c.status.text);
+        assert.ok(/1 beat skipped because one of your markers is already on that frame/.test(c.status.text));
+        assert.strictEqual(statusColor(c), AMBER);
+    });
+
+    test("Clear Generated removes only BeatSync markers in one undo group", () => {
+        const { c, comp, env } = detectedPanel(null, (cp, ae) => { userMarker(cp, ae, 0.25, "Intro"); });
+        c.createMarkersBtn.onClick();
+        env.app.undoGroups.length = 0;
+        c.clearMarkersBtn.onClick();
+        assert.deepStrictEqual(comp.markerProperty.keys.map((k) => k.value.comment), ["Intro"]);
+        assert.deepStrictEqual(env.app.undoGroups, ["BeatSync: Clear Beat Markers"]);
+        assert.ok(/Removed 22 BeatSync markers\. Your own markers \(1\) were not changed/.test(c.status.text),
+            c.status.text);
+    });
+
+    test("Clear Generated with nothing to clear opens no undo group", () => {
+        const { c, env } = setup((cp, ae) => { userMarker(cp, ae, 1, "Mine"); });
+        c.clearMarkersBtn.onClick();
+        assert.ok(/There are no BeatSync markers/.test(c.status.text), c.status.text);
+        assert.strictEqual(env.app.undoGroups.length, 0);
+    });
+
+    test("zero detected beats: nothing to mark", () => {
+        const { c, ctl, comp } = detectedPanel();
+        ctl.state.amplitude.values = ctl.state.amplitude.values.map(() => 3);
+        c.detectBtn.onClick();
+        c.createMarkersBtn.onClick();
+        assert.ok(/found no beats/.test(c.status.text), c.status.text);
+        assert.strictEqual(comp.markerProperty.numKeys, 0);
+    });
+
+    test("composition markers not scriptable: clear error, no undo group", () => {
+        const { c, comp, env } = detectedPanel();
+        delete comp.markerProperty;
+        c.createMarkersBtn.onClick();
+        assert.ok(/does not let scripts create composition markers/.test(c.status.text), c.status.text);
+        c.clearMarkersBtn.onClick();
+        assert.strictEqual(statusColor(c), RED);
+        assert.strictEqual(env.app.undoGroups.length, 0);
+    });
+
+    test("switching the active comp creates no markers anywhere", () => {
+        const { c, comp, env, ae } = detectedPanel();
+        const other = env.app.project.addItem(new ae.CompItem({ name: "Other" }));
+        env.app.project.activeItem = other;
+        c.createMarkersBtn.onClick();
+        assert.strictEqual(comp.markerProperty.numKeys, 0);
+        assert.strictEqual(other.markerProperty.numKeys, 0);
+        assert.ok(/active composition is now "Other"/.test(c.status.text));
+    });
+
+    test("an unexpected exception still closes the undo group", () => {
+        const { c, comp, env } = detectedPanel();
+        comp.markerProperty.setValueAtTime = () => { throw new Error("boom"); };
+        c.createMarkersBtn.onClick();
+        assert.strictEqual(env.app.undoDepth, 0);
+        assert.ok(/boom/.test(c.status.text), c.status.text);
+        assert.strictEqual(statusColor(c), RED);
     });
 });
 

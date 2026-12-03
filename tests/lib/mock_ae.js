@@ -42,6 +42,102 @@ class Property {
     }
     keyTime(i) { this.checkIndex(i); this.keyTimeCalls++; return this.keys[i - 1].time; }
     keyValue(i) { this.checkIndex(i); return this.keys[i - 1].value; }
+
+    /**
+     * Adds a key, or replaces the value of a key at the same time (as AE
+     * does). Marker values are copied like AE copies them; stripParameters
+     * simulates an AE version that drops marker parameters.
+     */
+    setValueAtTime(t, v) {
+        if (this.failWrites) { throw new Error("After Effects error: write failed (mock)"); }
+        if (typeof t !== "number" || !isFinite(t)) { throw new Error("After Effects error: invalid time"); }
+        this.writeCalls = (this.writeCalls || 0) + 1;
+        let value = v;
+        if (v instanceof MarkerValue) {
+            value = v.clone();
+            if (this.stripParameters) { value._params = {}; }
+        } else if (Array.isArray(v)) {
+            value = v.slice();
+        }
+        const existing = this.keys.findIndex((k) => Math.abs(k.time - t) < 1e-9);
+        if (existing >= 0) {
+            this.keys[existing].value = value;
+            return;
+        }
+        let at = this.keys.findIndex((k) => k.time > t);
+        if (at < 0) { at = this.keys.length; }
+        this.keys.splice(at, 0, { time: t, value: value });
+    }
+    setValuesAtTimes(times, values) {
+        for (let i = 0; i < times.length; i++) { this.setValueAtTime(times[i], values[i]); }
+    }
+    removeKey(i) {
+        this.checkIndex(i);
+        if (this.failRemove) { throw new Error("After Effects error: remove failed (mock)"); }
+        this.keys.splice(i - 1, 1);
+    }
+    nearestKeyIndex(t) {
+        if (this.keys.length === 0) { throw new Error("After Effects error: no keys"); }
+        let best = 0;
+        for (let i = 1; i < this.keys.length; i++) {
+            if (Math.abs(this.keys[i].time - t) < Math.abs(this.keys[best].time - t)) { best = i; }
+        }
+        return best + 1;
+    }
+    /** Linear interpolation (real AE also honours eases; enough for tests). */
+    valueAtTime(t) {
+        const k = this.keys;
+        if (k.length === 0) { return Array.isArray(this.value) ? this.value.slice() : this.value; }
+        const copy = (v) => (Array.isArray(v) ? v.slice() : v);
+        if (t <= k[0].time) { return copy(k[0].value); }
+        if (t >= k[k.length - 1].time) { return copy(k[k.length - 1].value); }
+        for (let i = 0; i < k.length - 1; i++) {
+            if (t >= k[i].time && t <= k[i + 1].time) {
+                const f = (t - k[i].time) / (k[i + 1].time - k[i].time);
+                const a = k[i].value, b = k[i + 1].value;
+                if (Array.isArray(a)) { return a.map((x, j) => x + (b[j] - x) * f); }
+                return a + (b - a) * f;
+            }
+        }
+        return copy(k[k.length - 1].value);
+    }
+}
+
+/** Mock of AE's MarkerValue (comment, duration, parameters). */
+class MarkerValue {
+    constructor(comment, chapter, url, frameTarget, cuePointName, params) {
+        this.comment = comment === undefined ? "" : String(comment);
+        this.chapter = chapter || "";
+        this.url = url || "";
+        this.frameTarget = frameTarget || "";
+        this.cuePointName = cuePointName || "";
+        this.duration = 0;
+        this.label = 0;
+        this._params = {};
+        if (params) { this.setParameters(params); }
+    }
+    setParameters(obj) {
+        this._params = {};
+        for (const k of Object.keys(obj)) { this._params[k] = String(obj[k]); }
+    }
+    getParameters() { return Object.assign({}, this._params); }
+    clone() {
+        const m = new MarkerValue(this.comment, this.chapter, this.url, this.frameTarget, this.cuePointName);
+        m.duration = this.duration;
+        m.label = this.label;
+        m._params = Object.assign({}, this._params);
+        return m;
+    }
+}
+
+/** Marker property for a comp. markers: [{time, comment, params}] */
+function markerProperty(markers) {
+    const prop = new Property({ name: "Marker", matchName: "ADBE Marker", value: null });
+    (markers || []).forEach((m) => {
+        prop.setValueAtTime(m.time, new MarkerValue(m.comment || "", "", "", "", "", m.params));
+    });
+    prop.writeCalls = 0;
+    return prop;
 }
 
 class PropertyGroup {
@@ -96,6 +192,8 @@ class CompItem {
         this.duration = opts.duration !== undefined ? opts.duration : 10;
         this.displayStartTime = opts.displayStartTime || 0;
         this._layers = [];
+        // AE versions before 14.0 have no CompItem.markerProperty.
+        if (!opts.noMarkerProperty) { this.markerProperty = markerProperty(opts.markers); }
     }
     get numLayers() { return this._layers.length; }
     layer(i) {
@@ -191,6 +289,8 @@ function amplitudeLayer(keys, opts) {
 module.exports = {
     Property,
     PropertyGroup,
+    MarkerValue,
+    markerProperty,
     Layer,
     CompItem,
     FootageItem,

@@ -4,6 +4,26 @@ All notable changes to BeatSync are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.3.0] - Unreleased (development preview)
+
+Stage 4. Not yet run in Adobe After Effects.
+
+### Added
+- `src/marker_manager.jsx`: one composition marker per detected beat,
+  snapped to the nearest frame, with the comment
+  `BeatSync beat <n>/<total> | strength <s>%`. Generated markers are tagged
+  with the marker parameter `BeatSync = generated`, with the comment
+  pattern as a fallback.
+- Panel: **Create Markers** replaces previous BeatSync markers. **Clear
+  Generated** removes them. Each is one undo step. User markers are never
+  removed or replaced: beats that fall on the same frame as a user marker
+  are skipped and reported. Beats outside the comp, or two beats on one
+  frame, are skipped too.
+- Clear error when the After Effects version doesn't expose composition
+  markers to scripts (no fallback to layer markers).
+- `tests/marker_manager_tests.js` and panel tests (28 new tests). Mocks gained
+  `MarkerValue`, a comp marker property and keyframe writes.
+
 ## [0.2.0] - Unreleased (development preview)
 
 Stage 3. Not yet run in Adobe After Effects.

@@ -27,6 +27,7 @@
     var utils = BeatSync.utils;
     var reader = BeatSync.audioReader;
     var detector = BeatSync.beatDetector;
+    var markers = BeatSync.markerManager;
 
     var ui = BeatSync.ui = {};
 
@@ -267,8 +268,12 @@
         c.detectBtn = addButton(detSec, "Detect Beats",
             "Find beats in the amplitude data read above. Does not modify the project.");
         var markerRow = addRow(detSec);
-        c.createMarkersBtn = addButton(markerRow, "Create Markers", NOT_YET + "4 (timeline markers).", false);
-        c.clearMarkersBtn = addButton(markerRow, "Clear Generated", NOT_YET + "4 (timeline markers).", false);
+        c.createMarkersBtn = addButton(markerRow, "Create Markers",
+            "Add a composition marker at every detected beat. Replaces previous BeatSync markers; " +
+            "your own markers are never changed. One undo step.");
+        c.clearMarkersBtn = addButton(markerRow, "Clear Generated",
+            "Remove the markers BeatSync created in this composition. Your own markers are kept. " +
+            "One undo step.");
         c.beatInfo = addInfoText(detSec, NO_BEATS_TEXT, 1);
         setTextColor(c.beatInfo, COLORS.dim);
 
@@ -602,7 +607,96 @@
             }
             setStatus("Detected " + res.count + " beat" + (res.count === 1 ? "" : "s") +
                 (res.tempo ? " (about " + Math.round(res.tempo.bpm) + " BPM)" : "") +
-                ". Hover the beat summary for the list. Markers arrive in the next development stage.", "ok");
+                ". Hover the beat summary for the list, or click Create Markers.", "ok");
+        }
+
+        /** Detection results for `comp`, or null (status already set). */
+        function beatsFor(comp) {
+            if (!state.beats || !state.amplitude || state.amplitude.compId !== comp.id) {
+                setStatus("Detect beats first: Read Amplitude, then Detect Beats, then Create Markers.", "error");
+                return null;
+            }
+            if (state.beats.count === 0) {
+                setStatus("The last detection found no beats, so there is nothing to mark. Adjust the " +
+                    "detection settings and click Detect Beats.", "error");
+                return null;
+            }
+            return state.beats;
+        }
+
+        function plural(n, word) {
+            return n + " " + word + (n === 1 ? "" : "s");
+        }
+
+        /**
+         * Creates one composition marker per beat, replacing previous
+         * BeatSync markers, inside a single undo group.
+         */
+        function createMarkers() {
+            var comp = ensureComp();
+            if (!comp) { return; }
+            var res = beatsFor(comp);
+            if (!res) { return; }
+            if (!markers.isAvailable(comp)) {
+                setStatus(markers.UNAVAILABLE_MESSAGE, "error");
+                return;
+            }
+            setStatus("Creating markers...", "info");
+            var out = utils.withUndo("Create Beat Markers", function () {
+                return markers.createMarkers(comp, res.beats);
+            });
+            if (!out.ok) {
+                setStatus(out.error, "error");
+                return;
+            }
+            var msg = "Created " + plural(out.created, "beat marker") + " in \"" + comp.name + "\".";
+            if (out.removed > 0) { msg += " Replaced " + plural(out.removed, "previous BeatSync marker") + "."; }
+            var notes = [];
+            if (out.skippedOccupied > 0) {
+                notes.push(plural(out.skippedOccupied, "beat") + " skipped because one of your markers is " +
+                    "already on that frame");
+            }
+            if (out.skippedDuplicate > 0) {
+                notes.push(plural(out.skippedDuplicate, "beat") + " skipped because another beat falls on the " +
+                    "same frame");
+            }
+            if (out.skippedOutside > 0) {
+                notes.push(plural(out.skippedOutside, "beat") + " skipped because it is outside the composition");
+            }
+            if (!out.tagged) {
+                notes.push("markers are identified by their comment only; do not edit the start of the comment");
+            }
+            if (notes.length > 0) {
+                setStatus(msg + " Note: " + notes.join("; ") + ".", "warn");
+            } else {
+                setStatus(msg + " Edit > Undo removes them in one step.", "ok");
+            }
+        }
+
+        /** Removes BeatSync markers only. No undo step when there is nothing to remove. */
+        function clearMarkers() {
+            var comp = ensureComp();
+            if (!comp) { return; }
+            var list = markers.listMarkers(comp);
+            if (!list.ok) {
+                setStatus(list.error, "error");
+                return;
+            }
+            if (list.generated.length === 0) {
+                setStatus("There are no BeatSync markers in \"" + comp.name + "\"" +
+                    (list.userTimes.length > 0 ? ". Your own markers (" + list.userTimes.length +
+                        ") were not changed." : "."), "info");
+                return;
+            }
+            var out = utils.withUndo("Clear Beat Markers", function () {
+                return markers.clearGenerated(comp);
+            });
+            if (!out.ok) {
+                setStatus(out.error, "error");
+                return;
+            }
+            setStatus("Removed " + plural(out.removed, "BeatSync marker") + "." +
+                (out.kept > 0 ? " Your own markers (" + out.kept + ") were not changed." : ""), "ok");
         }
 
         /** Any detection setting change makes previous results stale. */
@@ -649,6 +743,8 @@
         c.howToBtn.onClick = guard("How to", showHowTo);
         c.readBtn.onClick = guard("Read Amplitude", readAmplitude);
         c.detectBtn.onClick = guard("Detect Beats", detectBeats);
+        c.createMarkersBtn.onClick = guard("Create Markers", createMarkers);
+        c.clearMarkersBtn.onClick = guard("Clear Generated", clearMarkers);
         for (var pk in c.params) {
             if (c.params.hasOwnProperty(pk)) {
                 c.params[pk].onChange = guard("detection settings", onDetectionSettingChanged);
@@ -678,6 +774,8 @@
                 useSelected: useSelected,
                 readAmplitude: readAmplitude,
                 detectBeats: detectBeats,
+                createMarkers: createMarkers,
+                clearMarkers: clearMarkers,
                 showHowTo: showHowTo,
                 showAbout: showAbout,
                 setStatus: setStatus
